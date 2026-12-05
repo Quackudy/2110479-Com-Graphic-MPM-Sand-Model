@@ -15,7 +15,8 @@ the mathematics learning guide, including derivations and prerequisite maps.
   found (Arch: `pacman -S glfw glm nlohmann-json`); otherwise it downloads
   pinned versions (GLFW 3.4, GLM 1.0.1, nlohmann/json 3.11.3) at configure
   time, which needs network access and Git.
-- GPU supporting Vulkan buffer float32 atomic addition and GPU timestamps.
+- GPU supporting Vulkan buffer float32 atomic addition, GPU timestamps, and at
+  least five storage buffer bindings per compute stage.
 - Python 3 with NumPy for numerical checks.
 - A desktop display for interactive viewing; Khronos validation layers for
   the validation checks.
@@ -44,7 +45,8 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 ```sh
 ./run.py live                    # Simulate and view using live.json
 ./run.py calculate               # Calculate sand.json, reusing one CK grid buffer
-./run.py calculate --separate-grid-buffers   # Keep one buffer per CK grid
+./run.py calculate --separate-grid-buffers   # Keep one dense buffer per CK grid
+./run.py calculate --sparse-grid-buffers     # Keep only active blocks of both grids
 ./run.py calculate my.json       # Calculate a custom configuration
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
@@ -75,27 +77,32 @@ For a bounded viewing run, use `./run.py live --frames 180` or
 
 ## CK grid memory and timing
 
-Both storage modes process two staggered CK grids per physics step.
+All three storage modes process two staggered CK grids per physics step.
 **Shared buffer** is the default for live and offline simulation. It processes
 grid A, saves its contributions, then clears and reuses the same buffer for
-grid B. **Separate buffers** keeps one buffer allocated for each grid.
+grid B. **Separate buffers** keeps one dense buffer per grid. **Sparse blocks**
+keeps the active blocks of both grids in one pool and grows the pool if the
+sand reaches more blocks.
 
-In live mode, click the buffer label in the top left while the cursor is free,
-or press **G**. Press **Tab** to release the cursor. Switching keeps the current
+In live mode, click the buffer label in the top left or press **G** to cycle
+through Shared buffer → Separate buffers → Sparse blocks. Press **Tab** to
+release the cursor for clicking. Use `./run.py live --sparse-grid-buffers`
+to start with sparse storage. Switching keeps the current
 particle state and simulation time. The quadratic kernel uses one grid and has
 no switch.
 
-Use `./run.py calculate my.json --separate-grid-buffers` to select separate
-buffers offline. Both modes use the same saved scene format. Calculation logs
+Pass `--separate-grid-buffers` or `--sparse-grid-buffers` to `calculate` to
+select a different layout offline. All modes use the same saved scene format.
+Calculation logs
 include solver buffer bytes, GPU and wall time per substep and physics frame,
 and wall time including snapshot work. Live logs break down timing by storage
 mode and record the temporary memory peak while switching buffers.
 
 Run `./run.py benchmark-grids my.json` to compare the modes without rendering
 or replacing the saved scene. It uses the same initial state, timestep, and
-step count in both modes, writes `output/grid_reuse_benchmark.json`, and
+step count in all three modes, writes `output/grid_reuse_benchmark.json`, and
 compares final particle states. See the [grid reuse report](docs/grid_reuse_report.md)
-for measurements and test settings.
+for measurements and test settings, including the sparse layout.
 
 ## Live configuration
 

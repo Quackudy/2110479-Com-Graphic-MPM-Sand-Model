@@ -4,5 +4,5 @@
 layout(local_size_x=128) in;
 void main() {
     uint i=gridInvocation(gl_WorkGroupSize.x);
-    if (i<params.dims.w) nodes[i]=vec4(0);
+    if (!poolOverflow() && i<gridWorkNodes()) nodes[i]=vec4(0);
 }

@@ -255,13 +255,18 @@ def run(executable, report_path):
                 compare('second_affine', matrices(second_final, 36), matrices(second_expected, 36), cfg['grid'], 3e-5)
                 compare('second_F', matrices(second_final, 8), matrices(second_expected, 8), 1, 3e-5)
                 if kernel == 'ck':
-                    reuse = read('reuse_final', 48)
-                    compare('reuse_position_cells', reuse[:, :3], second_final[:, :3], 1/cfg['grid'], 1e-5)
-                    compare('reuse_velocity', reuse[:, 4:7], second_final[:, 4:7], 1, 2e-5)
-                    compare('reuse_affine', matrices(reuse, 36), matrices(second_final, 36), cfg['grid'], 3e-5)
-                    compare('reuse_F', matrices(reuse, 8), matrices(second_final, 8), 1, 3e-5)
-                    compare('reuse_stress', matrices(reuse, 20), matrices(second_final, 20), cfg['young_modulus'], 2e-4)
-                    compare('switch_keeps_state', read('reuse_switched_final', 48), reuse, 1, 0)
+                    for mode in ('reuse', 'sparse'):
+                        backed = read(f'{mode}_final', 48)
+                        compare(f'{mode}_position_cells', backed[:, :3], second_final[:, :3], 1/cfg['grid'], 1e-5)
+                        compare(f'{mode}_velocity', backed[:, 4:7], second_final[:, 4:7], 1, 2e-5)
+                        compare(f'{mode}_affine', matrices(backed, 36), matrices(second_final, 36), cfg['grid'], 3e-5)
+                        compare(f'{mode}_F', matrices(backed, 8), matrices(second_final, 8), 1, 3e-5)
+                        compare(f'{mode}_stress', matrices(backed, 20), matrices(second_final, 20), cfg['young_modulus'], 2e-4)
+                    compare('switch_keeps_state', read('reuse_switched_final', 48), read('reuse_final', 48), 1, 0)
+                    sparse_stats = json.loads((directory/'sparse.json').read_text())
+                    if (sparse_stats['pool_growths'] == 0 or
+                        not 0 < sparse_stats['peak_active_blocks'] <= sparse_stats['capacity_blocks']):
+                        raise AssertionError(f'sparse fixture did not exercise safe pool growth: {sparse_stats}')
                 if taichi_python.exists():
                     subprocess.run([str(taichi_python), str(root/'tools/taichi_reference.py'), str(directory)], check=True)
                     report['taichi_comparison'] = 'Taichi Vulkan affine, CUDA G2P2G equations adapted to dense fixtures plus checked sand material'

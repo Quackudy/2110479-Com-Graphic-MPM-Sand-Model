@@ -24,7 +24,7 @@ find_program(GLSLC glslc REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(EVALUATION_PYTHON ${Python3_EXECUTABLE})
 
-set(SHADER_NAMES particle.vert particle.frag clear_grid.comp p2g.comp grid_update.comp g2p.comp material_update.comp particle_health.comp)
+set(SHADER_NAMES particle.vert particle.frag clear_grid.comp p2g.comp grid_update.comp g2p.comp material_update.comp particle_health.comp clear_blocks.comp activate_blocks.comp)
 foreach(NAME IN LISTS SHADER_NAMES)
   add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.spv

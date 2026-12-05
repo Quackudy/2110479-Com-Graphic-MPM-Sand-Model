@@ -81,9 +81,11 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
                 {"timing_scope", "Headless fixed-step batches with per-frame GPU health checks. "
                                  "Final comparison readback, rendering and disk I/O are excluded."}};
     std::vector<Particle> dual;
-    for (bool reuse : {false, true}) {
-        Simulation simulation(context, shaders, config, initial, reuse);
+    for (auto storage : {GridStorage::Dual, GridStorage::Shared, GridStorage::Sparse}) {
+        Simulation simulation(context, shaders, config, initial, storage);
         simulation.advance(4, dt);
+        if (storage == GridStorage::Sparse)
+            report["sparse_warmup"] = simulation.sparseStatistics();
         simulation.reset(initial);
         std::vector<double> physicsTimes, frameTimes;
         physicsTimes.reserve(frames);
@@ -120,8 +122,13 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
                   << mode["wall_ms_per_frame_with_health_check"]["mean"] << " ms wall/frame\n";
         auto final = simulation.readParticles();
         mode["final_group_motion"] = groupMotion(final);
-        if (reuse) report["final_state_difference"] = compareParticles(dual, final, config.grid);
-        else dual = std::move(final);
+        if (storage == GridStorage::Dual) dual = std::move(final);
+        else if (storage == GridStorage::Shared)
+            report["final_state_difference"] = compareParticles(dual, final, config.grid);
+        else {
+            report["sparse_final_state_difference"] = compareParticles(dual, final, config.grid);
+            mode["sparse_grid"] = simulation.sparseStatistics();
+        }
     }
     report["validation_messages"] = context.validationMessages();
     if (context.validationMessages()) throw std::runtime_error("grid benchmark had Vulkan validation messages");

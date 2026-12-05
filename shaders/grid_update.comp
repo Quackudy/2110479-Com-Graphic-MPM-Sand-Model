@@ -4,13 +4,13 @@
 layout(local_size_x=128) in;
 void main() {
     uint i=gridInvocation(gl_WorkGroupSize.x), n=params.dims.y;
-    if (i>=params.dims.w) return;
+    if (poolOverflow() || i>=gridWorkNodes()) return;
     vec3 velocity=vec3(0);
     if (nodes[i].w>params.sand.y) {
         velocity=nodes[i].xyz/nodes[i].w;
         velocity.y+=params.step.x*params.material.z;
     }
-    ivec3 c=ivec3(i%n,(i/n)%n,(i/(n*n))%n);
+    ivec3 c=sparseEnabled() ? ivec3(sparseNodePosition(i)) : ivec3(i%n,(i/n)%n,(i/(n*n))%n);
     float b=params.material.w;
     if (any(lessThan(vec3(c),vec3(b))) || any(greaterThanEqual(vec3(c),vec3(n)-b))) velocity=vec3(0);
     nodes[i].xyz=velocity;

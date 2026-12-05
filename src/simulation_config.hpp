@@ -19,8 +19,9 @@ static_assert(sizeof(Particle) == 192 && offsetof(Particle, plastic) == 128 &&
 struct alignas(16) Parameters {
   glm::uvec4 dims;
   glm::vec4 step, material, sand;
+  glm::uvec4 sparse{0};
 };
-static_assert(sizeof(Parameters) == 64);
+static_assert(sizeof(Parameters) == 80);
 
 struct SimulationConfig {
   uint32_t grid = 128, particlesPerModel = 32768, fps = 24;

@@ -9,17 +9,40 @@ struct Particle {
 };
 layout(std430, set=0, binding=0) buffer Particles { Particle particles[]; };
 layout(std430, set=0, binding=1) buffer Grid { vec4 nodes[]; };
+layout(std430, set=0, binding=4) buffer SparseIndex {
+    uint activeBlocks, peakActiveBlocks, completedSteps, reserved;
+    uint pages[];
+};
 layout(push_constant) uniform Parameters {
     uvec4 dims; // particle count, grid resolution, kernel (0 CK / 1 quadratic), node count
     vec4 step; // dt, dx, particle mass, particle volume
     vec4 material; // mu, lambda, gravity, boundary thickness in grid cells
     vec4 sand; // sin(friction angle), mass cutoff, grid pass (0 all / 1 first / 2 second), unused
+    uvec4 sparse; // pool capacity in blocks (0 dense), step in batch, page count, block axis size
 } params;
 mat3 deformation(Particle p) { return mat3(p.f0.xyz, p.f1.xyz, p.f2.xyz); }
 mat3 stress(Particle p) { return mat3(p.s0.xyz, p.s1.xyz, p.s2.xyz); }
 mat3 affine(Particle p) { return mat3(p.c0.xyz, p.c1.xyz, p.c2.xyz); }
 bool validNode(ivec3 c) { return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(params.dims.y))); }
+bool sparseEnabled() { return params.sparse.x != 0; }
+bool poolOverflow() { return sparseEnabled() && activeBlocks > params.sparse.x; }
+uint blockKey(uvec3 b, uint g) {
+    uint n = params.sparse.w;
+    return ((g*n + b.z)*n + b.y)*n + b.x;
+}
+uint gridWorkNodes() { return sparseEnabled() ? activeBlocks*64 : params.dims.w; }
+uvec3 sparseNodePosition(uint node) {
+    uint n = params.sparse.w;
+    uint block = pages[params.sparse.z + node/64];
+    return 4*uvec3(block%n, (block/n)%n, (block/(n*n))%n) +
+           uvec3(node%4, (node/4)%4, (node/16)%4);
+}
 uint nodeIndex(ivec3 c, uint g) {
+    if (sparseEnabled()) {
+        uvec3 coord = uvec3(c);
+        uvec3 offset = coord % 4;
+        return 64*pages[blockKey(coord/4,g)] + (offset.z*4 + offset.y)*4 + offset.x;
+    }
     uint n = params.dims.y;
     return ((g*n + uint(c.z))*n + uint(c.y))*n + uint(c.x);
 }

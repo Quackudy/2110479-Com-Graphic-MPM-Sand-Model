@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <numeric>
+#include <optional>
 #include <sstream>
 #include <string_view>
 namespace {
@@ -38,6 +39,11 @@ void logRun(const Json &log) {
     file << log.dump() << '\n';
     file.flush();
 }
+std::optional<GridStorage> gridStorageFlag(std::string_view arg) {
+    if (arg == "--sparse-grid-buffers") return GridStorage::Sparse;
+    if (arg == "--separate-grid-buffers") return GridStorage::Dual;
+    return std::nullopt;
+}
 std::filesystem::path calculationLockPath() {
     std::filesystem::create_directories(output);
     return output / "calculate.lock";
@@ -54,7 +60,7 @@ int evaluate(const std::filesystem::path &executable) {
     return platform::runProcess({EVALUATION_PYTHON, root / "tools/evaluate.py", executable,
                                  output / "evaluation.json"});
 }
-void calculate(const std::filesystem::path &executable, const std::filesystem::path &configPath, bool reuseGrid) {
+void calculate(const std::filesystem::path &executable, const std::filesystem::path &configPath, GridStorage storage) {
     CalculationLock lock;
     Json log{{"started_utc", timestamp()},
              {"settings_file", std::filesystem::absolute(configPath).string()},
@@ -84,7 +90,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
                       {"validation", context.validationEnabled()},
                       {"sync_validation", context.syncValidationEnabled()}};
         const auto initial = config.loadParticles();
-        Simulation simulation(context, executable.parent_path(), config, initial, reuseGrid);
+        Simulation simulation(context, executable.parent_path(), config, initial, storage);
         log["grid_mode"] = simulation.gridMode();
         log["solver_buffer_bytes"] = simulation.bufferMemory();
         const float maxDt = config.timestep();
@@ -161,6 +167,9 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
             throw std::runtime_error(
                 "Vulkan validation reported warnings/errors; previous scene retained");
         log["substeps"] = simulation.substeps;
+        log["solver_buffer_bytes"] = simulation.bufferMemory();
+        if (simulation.gridStorage() == GridStorage::Sparse)
+            log["sparse_grid"] = simulation.sparseStatistics();
         log["dt_range_seconds"] = {minimumDt, maximumDt};
         log["physics_wall_seconds"] = physicsWall;
         log["snapshot_readback_check_write_seconds"] = ioWall;
@@ -172,7 +181,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
         log["mean_physics_frame_wall_ms"] = 1000 * physicsWall / intervals;
         log["mean_physics_frame_gpu_ms"] = gpuMs / intervals;
         log["mean_frame_with_snapshot_wall_ms"] = 1000 * (physicsWall + ioWall) / intervals;
-        for (size_t s = 0; s < 5; ++s)
+        for (size_t s = 0; s < Simulation::stageNames.size(); ++s)
             log["profiling"][Simulation::stageNames[s]] = {
                 {"total_gpu_ms", simulation.gpuMilliseconds[s]},
                 {"mean_substep_gpu_ms", simulation.gpuMilliseconds[s] / simulation.substeps}};
@@ -283,7 +292,7 @@ void configureControls(GLFWwindow *window, Controls &controls) {
             c.camera.target = c.camera.position + rotated;
     });
 }
-void drawGridButton(GLFWwindow *window, VulkanContext &context, std::string_view label, bool reuse) {
+void drawGridButton(GLFWwindow *window, VulkanContext &context, std::string_view label, GridStorage storage) {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     if (width <= 0 || height <= 0) return;
@@ -299,15 +308,19 @@ void drawGridButton(GLFWwindow *window, VulkanContext &context, std::string_view
     const auto background = rect(gridButtonX, gridButtonY, gridButtonWidth, gridButtonHeight);
     if (!background.rect.extent.width || !background.rect.extent.height) return;
     vk::ClearAttachment fill{vk::ImageAspectFlagBits::eColor, 0, {}};
-    fill.clearValue.color = vk::ClearColorValue(reuse ? std::array{.025f,.19f,.14f,1.f}
-                                                     : std::array{.16f,.11f,.25f,1.f});
+    fill.clearValue.color = vk::ClearColorValue(
+        storage == GridStorage::Sparse ? std::array{.06f,.16f,.29f,1.f} :
+        storage == GridStorage::Shared ? std::array{.025f,.19f,.14f,1.f} :
+                                         std::array{.16f,.11f,.25f,1.f});
     context.command().clearAttachments(fill, background);
     static constexpr uint8_t glyphs[][7]{
         {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30}, {30,17,17,17,17,17,30},
         {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16}, {17,17,17,31,17,17,17},
         {30,17,17,30,16,16,16}, {30,17,17,30,20,18,17}, {15,16,16,14,1,1,30},
-        {31,4,4,4,4,4,4}, {17,17,17,17,17,17,14}};
-    static constexpr std::string_view alphabet = "ABDEFHPRSTU";
+        {31,4,4,4,4,4,4}, {17,17,17,17,17,17,14},
+        {14,17,16,16,16,17,14}, {17,18,20,24,20,18,17},
+        {16,16,16,16,16,16,31}, {14,17,17,17,17,17,14}};
+    static constexpr std::string_view alphabet = "ABDEFHPRSTUCKLO";
     std::vector<vk::ClearRect> strokes;
     strokes.reserve(256);
     int x = gridButtonX + (gridButtonWidth - int(label.size()) * 12 + 2) / 2;
@@ -419,7 +432,7 @@ void play(uint32_t stopAfter) {
             {"mean_render_fps",rendered/std::max(elapsed(start),1e-9)}});
     std::cout << "Processed " << rendered << " frame(s).\n";
 }
-void live(const std::filesystem::path &executable, uint32_t stopAfter) {
+void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStorage storage) {
     std::filesystem::create_directories(output);
     Json log{{"status", "live_started"},
              {"started_utc", timestamp()},
@@ -450,7 +463,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
         controls.camera.farPlane = 10;
         configureControls(window.handle, controls);
         VulkanContext context(window.handle, true, true);
-        Simulation simulation(context, executable.parent_path(), config, initial, true);
+        Simulation simulation(context, executable.parent_path(), config, initial, storage);
         const float defaultDt = config.timestep();
         log["dt_seconds"] = defaultDt;
         log["simulated_seconds_per_frame"] = double(defaultDt) * config.stepsPerFrame;
@@ -472,13 +485,18 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             uint64_t steps = 0, updates = 0, frames = 0;
             double gpuMs = 0, physicsWall = 0, frameWall = 0;
         };
-        std::array<ModeTiming, 2> modeTimings{};
+        std::array<ModeTiming, 3> modeTimings{};
+        auto recordMemory = [&] {
+            log["grid_mode_buffer_bytes"][simulation.gridMode()] = simulation.bufferMemory();
+            if (simulation.gridStorage() == GridStorage::Sparse)
+                log["sparse_grid"] = simulation.sparseStatistics();
+        };
         uint32_t switches = 0;
         double switchWall = 0;
         uint32_t rendered = 0, particleUpdates = 0, resets = 0, maxObservedSteps = 0;
         uint64_t totalSteps = 0;
         double totalSimulated = 0, activeWall = 0, physicsWall = 0, readbackWall = 0;
-        std::array<double, 5> gpuMs{};
+        std::array<double, Simulation::stageNames.size()> gpuMs{};
         double displayFps = 0, displaySpeed = 1, lastReportWall = 0, lastReportSim = 0,
                lastReportActive = 0;
         uint32_t lastReportFrames = 0;
@@ -496,9 +514,12 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             if (controls.switchGrid) {
                 const auto switchStart = Clock::now();
                 try {
-                    simulation.setGridReuse(!simulation.reusesGrid());
+                    recordMemory();
+                    auto mode = simulation.gridStorage();
+                    simulation.setGridStorage(mode == GridStorage::Shared ? GridStorage::Dual :
+                        mode == GridStorage::Dual ? GridStorage::Sparse : GridStorage::Shared);
                     ++switches;
-                    log["grid_mode_buffer_bytes"][simulation.gridMode()] = simulation.bufferMemory();
+                    recordMemory();
                     std::cout << "CK storage: " << simulation.gridBufferLabel() << " | "
                               << simulation.bufferBytes() / 1048576.0 << " MiB solver buffers\n";
                 } catch (const vk::SystemError &e) {
@@ -510,7 +531,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                 controls.switchGrid = false;
                 frameStart = Clock::now();
             }
-            auto &mode = modeTimings[simulation.reusesGrid() ? 1 : 0];
+            auto &mode = modeTimings[size_t(simulation.gridStorage())];
             moveCamera(window.handle, controls, std::min(frameSeconds, .1));
             if (controls.restart) {
                 simulation.reset(initial);
@@ -529,7 +550,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                 const double physicsSeconds = elapsed(clock);
                 physicsWall += physicsSeconds;
                 maxObservedSteps = std::max(maxObservedSteps, steps);
-                for (size_t i = 0; i < 5; ++i) {
+                for (size_t i = 0; i < gpuMs.size(); ++i) {
                     const double delta = simulation.gpuMilliseconds[i] - before[i];
                     gpuMs[i] += delta;
                     mode.gpuMs += delta;
@@ -557,7 +578,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             context.beginRendering({.035f, .045f, .065f, 1});
             renderer.draw(controls.camera, 0);
             if (controls.gridButton)
-                drawGridButton(window.handle, context, simulation.gridBufferLabel(), simulation.reusesGrid());
+                drawGridButton(window.handle, context, simulation.gridBufferLabel(), simulation.gridStorage());
             context.endFrame();
             if (advancing) {
                 ++mode.frames;
@@ -606,9 +627,10 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
         log["particle_upload_bytes"] = 0;
         log["health_readback_bytes"] = uint64_t(particleUpdates) * sizeof(Simulation::Health);
         log["gpu_resident_particles"] = true;
-        for (size_t i = 0; i < 5; ++i)
+        for (size_t i = 0; i < gpuMs.size(); ++i)
             log["gpu_profile_ms"][Simulation::stageNames[i]] = gpuMs[i];
         log["raster_frames"] = rendered;
+        recordMemory();
         log["final_grid_mode"] = simulation.gridMode();
         log["grid_switches"] = switches;
         log["grid_switch_wall_seconds"] = switchWall;
@@ -617,7 +639,9 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
         for (size_t i = 0; i < modeTimings.size(); ++i) {
             const auto &mode = modeTimings[i];
             if (!mode.steps) continue;
-            const auto name = i == 1 ? "reuse" : config.kernel == "ck" ? "dual" : "quadratic";
+            const auto name = i == size_t(GridStorage::Sparse) ? "sparse" :
+                              i == size_t(GridStorage::Shared) ? "reuse" :
+                              config.kernel == "ck" ? "dual" : "quadratic";
             log["grid_mode_timing"][name] = {
                 {"substeps", mode.steps}, {"physics_updates", mode.updates},
                 {"rendered_active_frames", mode.frames},
@@ -627,7 +651,9 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             if (mode.frames)
                 log["grid_mode_timing"][name]["mean_active_rendered_frame_ms"] =
                     1000 * mode.frameWall / mode.frames;
-            std::cout << (i == 1 ? "Shared buffer" : config.kernel == "ck" ? "Separate buffers" : "Quadratic buffer")
+            std::cout << (i == size_t(GridStorage::Sparse) ? "Sparse blocks" :
+                          i == size_t(GridStorage::Shared) ? "Shared buffer" :
+                          config.kernel == "ck" ? "Separate buffers" : "Quadratic buffer")
                       << ": " << mode.gpuMs / mode.steps << " ms GPU/step | "
                       << 1000 * mode.physicsWall / mode.updates << " ms physics wall/frame";
             if (mode.frames)
@@ -702,14 +728,23 @@ void fixtures(const std::filesystem::path &directory, const std::filesystem::pat
     simulation.stage(Simulation::Material, config.timestep());
     dump(directory / "second_final.bin", simulation.readParticles());
     if (config.kernel == "ck") {
-        // Compare both directions of the live switch without resetting between modes.
+        // Check that changing storage preserves the live particle state.
         simulation.reset(input);
         simulation.stage(Simulation::Material, config.timestep());
-        simulation.setGridReuse(true);
+        simulation.setGridStorage(GridStorage::Shared);
         simulation.advance(2, config.timestep());
         dump(directory / "reuse_final.bin", simulation.readParticles());
-        simulation.setGridReuse(false);
+        simulation.setGridStorage(GridStorage::Sparse);
         dump(directory / "reuse_switched_final.bin", simulation.readParticles());
+        simulation.setGridStorage(GridStorage::Dual);
+        simulation.reset(input);
+        simulation.stage(Simulation::Material, config.timestep());
+        simulation.setGridStorage(GridStorage::Sparse);
+        simulation.advance(2, config.timestep());
+        if (simulation.substeps != 2)
+            throw std::runtime_error("sparse retry changed the number of substeps");
+        dump(directory / "sparse_final.bin", simulation.readParticles());
+        std::ofstream(directory / "sparse.json") << simulation.sparseStatistics().dump(2);
     }
     Json metadata{{"gpu", context.properties().deviceName.data()},
                   {"validation", context.validationEnabled()},
@@ -725,33 +760,42 @@ int main(int argc, char **argv) {
         const auto exe = platform::executablePath();
         const std::string command = argc >= 2 ? argv[1] : "help";
         if (command == "calculate") {
-            bool reuse = true, hasPath = false;
+            std::optional<GridStorage> storage;
+            bool hasPath = false;
             auto path = root / "sand.json";
             for (int i = 2; i < argc; ++i) {
                 std::string_view arg(argv[i]);
-                if (arg == "--separate-grid-buffers" && reuse) reuse = false;
-                else if (!arg.starts_with('-') && !hasPath) {
+                if (auto mode = gridStorageFlag(arg); mode && !storage) {
+                    storage = mode;
+                } else if (!arg.starts_with('-') && !hasPath) {
                     path = argv[i];
                     hasPath = true;
-                } else throw std::runtime_error("usage: calculate [settings.json] [--separate-grid-buffers]");
+                } else throw std::runtime_error("usage: calculate [settings.json] [--separate-grid-buffers | --sparse-grid-buffers]");
             }
-            calculate(exe, path, reuse);
+            calculate(exe, path, storage.value_or(GridStorage::Shared));
         } else if (command == "benchmark-grids" && argc <= 3) {
             benchmarkGrids(exe.parent_path(), argc == 3 ? std::filesystem::path(argv[2]) : root / "sand.json",
                            output / "grid_reuse_benchmark.json");
-        } else if ((command == "play" || command == "live") &&
-                 (argc == 2 || (argc == 4 && std::string(argv[2]) == "--frames"))) {
+        } else if (command == "play" || command == "live") {
             uint32_t n = 0;
-            if (argc == 4) {
-                std::string value = argv[3];
-                size_t end = 0;
-                auto parsed = std::stoull(value, &end);
-                if (value.empty() || value[0] == '-' || end != value.size() || parsed > UINT32_MAX)
-                    throw std::runtime_error("invalid frame count");
-                n = static_cast<uint32_t>(parsed);
+            bool hasFrames = false;
+            std::optional<GridStorage> storage;
+            for (int i = 2; i < argc; ++i) {
+                std::string_view arg(argv[i]);
+                if (auto mode = gridStorageFlag(arg); mode && command == "live" && !storage) {
+                    storage = mode;
+                } else if (arg == "--frames" && !hasFrames && i + 1 < argc) {
+                    std::string value = argv[++i];
+                    size_t end = 0;
+                    auto parsed = std::stoull(value, &end);
+                    if (value.empty() || value[0] == '-' || end != value.size() || parsed > UINT32_MAX)
+                        throw std::runtime_error("invalid frame count");
+                    n = static_cast<uint32_t>(parsed);
+                    hasFrames = true;
+                } else throw std::runtime_error("invalid " + command + " option; see --help");
             }
             if (command == "live")
-                live(exe, n);
+                live(exe, n, storage.value_or(GridStorage::Shared));
             else
                 play(n);
         } else if ((command == "_fixtures" || command == "_health") && argc == 3)
@@ -762,8 +806,8 @@ int main(int argc, char **argv) {
         } else if (command == "help" || command == "--help")
             std::cout
                 << "Usage:\n"
-                   "  ./run.py calculate [settings.json] [--separate-grid-buffers]   Calculate and replace the saved scene\n"
-                   "  ./run.py live [--frames N]           Live reduced-detail physics and particle spheres\n"
+                   "  ./run.py calculate [settings.json] [--separate-grid-buffers | --sparse-grid-buffers]   Calculate and replace the saved scene\n"
+                   "  ./run.py live [--frames N] [--separate-grid-buffers | --sparse-grid-buffers]   Run and draw live physics\n"
                    "  ./run.py play [--frames N]           Play saved affine particles\n"
                    "  ./run.py benchmark-grids [settings.json]  Compare CK grid memory and timing\n"
                    "  ./run.py evaluate                    Run numerical reference checks\n"

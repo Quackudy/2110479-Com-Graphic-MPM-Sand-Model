@@ -1,0 +1,10 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "mpm_common.glsl"
+layout(local_size_x=128) in;
+void main() {
+    if (completedSteps != params.sparse.y) return;
+    uint i = gridInvocation(gl_WorkGroupSize.x);
+    if (i < params.sparse.z) pages[i] = 0xffffffffu;
+    if (i == 0) activeBlocks = 0;
+}

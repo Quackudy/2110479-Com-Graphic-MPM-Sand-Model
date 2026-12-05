@@ -6,7 +6,7 @@
 layout(local_size_x=128) in;
 void main() {
     uint p=gl_GlobalInvocationID.x;
-    if (p>=params.dims.x) return;
+    if (p>=params.dims.x || poolOverflow()) return;
     Particle particle=particles[p];
     // Match the author CUDA G2P2G force convention: D inverse multiplies stress on the left.
     mat3 contribution=params.step.z*affine(particle)

@@ -3,19 +3,22 @@
 #include "vulkan_context.hpp"
 #include <array>
 
+enum class GridStorage { Dual, Shared, Sparse };
+
 class Simulation {
   public:
-    enum Stage { Clear = 0, P2G = 1, GridUpdate = 2, G2P = 3, Material = 4 };
-    static constexpr std::array<const char *, 5> stageNames{"clear_grid", "p2g", "grid_update",
-                                                            "g2p", "material_update"};
+    enum Stage { Clear, P2G, GridUpdate, G2P, Material, ClearBlocks, ActivateBlocks };
+    static constexpr std::array<const char *, 7> stageNames{
+        "clear_grid", "p2g", "grid_update", "g2p", "material_update", "clear_blocks", "activate_blocks"};
     Simulation(VulkanContext &context, const std::filesystem::path &shaders,
                const SimulationConfig &config, const std::vector<Particle> &particles,
-               bool reuseGrid = false);
+               GridStorage storage = GridStorage::Dual);
     ~Simulation();
-    bool reusesGrid() const { return reuseGrid; }
+    GridStorage gridStorage() const { return storage; }
     const char *gridMode() const;
     const char *gridBufferLabel() const;
-    void setGridReuse(bool reuse);
+    void setGridStorage(GridStorage mode);
+    Json sparseStatistics() const;
     Json bufferMemory() const;
     uint64_t bufferBytes() const;
     void advance(uint32_t steps, float dt);
@@ -30,14 +33,20 @@ class Simulation {
     Health health();
     const Buffer &particleBuffer() const { return particles; }
     void reset(const std::vector<Particle> &particles);
-    std::array<double, 5> gpuMilliseconds{};
+    std::array<double, stageNames.size()> gpuMilliseconds{};
     uint64_t substeps = 0;
 
   private:
     VulkanContext &context;
     Parameters parameters;
-    Buffer particles, grid, partial, healthBuffer;
-    bool reuseGrid = false;
+    Buffer particles, grid, partial, healthBuffer, blockIndex;
+    GridStorage storage = GridStorage::Dual;
+    struct SparseStats { uint32_t active, peak, completed, reserved; };
+    static_assert(sizeof(SparseStats) == sizeof(Health));
+    uint32_t sparsePeakBlocks = 0, sparseGrowths = 0;
+    uint64_t sparseStatusBytes = 0;
+    void allocateGrid(GridStorage mode, uint32_t capacity);
+    void copySparseStatus();
     uint64_t bufferPeakBytes = 0;
     void *healthMapped = nullptr;
     vk::raii::Pipeline healthPipeline = nullptr;

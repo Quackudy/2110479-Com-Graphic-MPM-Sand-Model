@@ -7,7 +7,7 @@ struct PartialTransfer { vec4 velocity; mat3 B; };
 layout(std430, set=0, binding=3) buffer PartialTransfers { PartialTransfer partial[]; };
 void main() {
     uint p=gl_GlobalInvocationID.x;
-    if (p>=params.dims.x) return;
+    if (p>=params.dims.x || poolOverflow()) return;
     Particle particle=particles[p];
     uint grids=params.dims.z == 0 ? 2 : 1;
     int radius=params.dims.z == 0 ? 2 : 3;
