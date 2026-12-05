@@ -6,6 +6,8 @@
 
 using Json = nlohmann::json;
 
+enum class GridStorage { Dual, Shared, Sparse };
+
 // Match Particle in mpm_common.glsl; mat3 columns are explicitly padded.
 struct alignas(16) Particle {
   glm::vec4 position{0}, velocity{0};

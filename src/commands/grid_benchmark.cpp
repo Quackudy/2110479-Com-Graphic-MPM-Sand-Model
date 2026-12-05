@@ -1,4 +1,4 @@
-#include "grid_benchmark.hpp"
+#include "commands.hpp"
 #include "simulation.hpp"
 #include <algorithm>
 #include <chrono>
@@ -8,6 +8,7 @@
 #include <numeric>
 #include <stdexcept>
 
+namespace commands {
 namespace {
 using Clock = std::chrono::steady_clock;
 
@@ -138,3 +139,4 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
     out << report.dump(2) << '\n';
     std::cout << "Grid benchmark report: " << reportPath << '\n';
 }
+} // namespace commands

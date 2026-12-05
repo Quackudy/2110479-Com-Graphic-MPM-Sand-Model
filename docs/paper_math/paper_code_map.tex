@@ -196,6 +196,6 @@ These checks do not reproduce the full paper experiments.
 \src{shaders/particle_health.comp}, \code{Simulation::health()} & GPU finite-state, domain/stencil and maximum-speed reduction. \\
 \src{src/renderer.cpp}, \src{shaders/particle.vert}, \src{shaders/particle.frag} & Particle spheres, camera rendering and direct reads of live GPU particle state. \\
 \src{src/vulkan_context.cpp} & Vulkan memory, command submission, presentation and validation. \\
-\src{src/scene_cache.cpp}, \code{calculate()}/\code{play()} in \src{src/main.cpp} & Save sampled particle positions and replay them. \\\bottomrule
+\src{src/commands/calculate.cpp}, \src{src/commands/play.cpp}, \src{src/scene_cache.cpp} & Save sampled particle positions and replay them. \\\bottomrule
 \end{longtable}
 \end{document}

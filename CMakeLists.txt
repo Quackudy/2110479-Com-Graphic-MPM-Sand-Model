@@ -35,8 +35,19 @@ foreach(NAME IN LISTS SHADER_NAMES)
   list(APPEND SHADERS ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.spv)
 endforeach()
 
-add_executable(ck_mpm_starter src/main.cpp src/renderer.cpp src/vulkan_context.cpp src/scene.cpp
-  src/simulation_config.cpp src/simulation.cpp src/grid_benchmark.cpp src/scene_cache.cpp src/platform.cpp ${SHADERS})
+add_executable(ck_mpm_starter
+  src/main.cpp
+  src/commands/calculate.cpp
+  src/commands/common.cpp
+  src/commands/grid_benchmark.cpp
+  src/commands/live.cpp
+  src/commands/play.cpp
+  src/commands/reference.cpp
+  src/commands/viewer_controls.cpp
+  src/platform.cpp src/renderer.cpp src/scene.cpp src/scene_cache.cpp
+  src/simulation.cpp src/simulation_config.cpp src/vulkan_context.cpp
+  ${SHADERS})
+target_include_directories(ck_mpm_starter PRIVATE src)
 target_link_libraries(ck_mpm_starter PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(ck_mpm_starter PRIVATE
   PROJECT_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}"

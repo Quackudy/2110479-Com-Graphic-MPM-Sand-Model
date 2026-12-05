@@ -8,6 +8,34 @@ StVK-Hencky sand material.
 See [docs/paper_math](docs/paper_math/README.md) for the paper-to-code map and
 the mathematics learning guide, including derivations and prerequisite maps.
 
+## Read the code
+
+Start at [src/main.cpp](src/main.cpp). It parses the arguments and calls one
+command. Each command has its own file in `src/commands/`.
+
+| If you want to understand… | Start here |
+|---|---|
+| How the three storage layouts are measured | [grid_benchmark.cpp](src/commands/grid_benchmark.cpp) |
+| What happens in one live frame | [live.cpp](src/commands/live.cpp) |
+| How an offline simulation saves a scene | [calculate.cpp](src/commands/calculate.cpp) |
+| How the saved scene is played | [play.cpp](src/commands/play.cpp) |
+| How the tests get data out of the GPU | [reference.cpp](src/commands/reference.cpp) |
+
+For the research project, start with `benchmarkGrids()`. It loads the scene
+once, then gives each layout its own solver with the same initial particles.
+The loop calls `simulation.advance(steps, dt)` to move the particles, then
+checks their health. [Simulation::advance](src/simulation.cpp) selects the
+pass schedule and dispatches the shaders in `shaders/`.
+
+Follow the shaders in this order: [P2G](shaders/p2g.comp) writes particle
+mass and momentum to the grid, [grid update](shaders/grid_update.comp)
+computes node velocities, and [G2P](shaders/g2p.comp) writes the updated
+particle state. [Material update](shaders/material_update.comp) computes the
+sand stress used by the next step. Sparse mode first
+[marks the blocks](shaders/activate_blocks.comp) these transfers will need.
+Live runs use [the renderer](src/renderer.cpp) after the physics update.
+Playback reads positions from [the scene cache](src/scene_cache.cpp).
+
 ## Requirements
 
 - C++20 compiler, CMake 3.24+, Vulkan 1.3 SDK and `glslc`.

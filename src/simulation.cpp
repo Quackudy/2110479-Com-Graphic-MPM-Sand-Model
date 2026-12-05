@@ -248,15 +248,20 @@ void Simulation::copySparseStatus() {
 }
 void Simulation::advance(uint32_t steps, float dt) {
     parameters.step.x = dt;
+    // Grid pass 0 uses both grids, 1 uses grid A, and 2 uses grid B.
     struct Pass { Stage stage; uint32_t grid; };
-    static constexpr Pass together[]{{Clear,0}, {P2G,0}, {GridUpdate,0}, {G2P,0}, {Material,0}};
-    static constexpr Pass sequential[]{{Clear,1}, {P2G,1}, {GridUpdate,1}, {G2P,1},
-                                       {Clear,2}, {P2G,2}, {GridUpdate,2}, {G2P,2}, {Material,0}};
-    static constexpr Pass sparse[]{{ClearBlocks,0}, {ActivateBlocks,0}, {Clear,0}, {P2G,0},
-                                   {GridUpdate,0}, {G2P,0}, {Material,0}};
+    static constexpr Pass separate[] = {
+        {Clear, 0}, {P2G, 0}, {GridUpdate, 0}, {G2P, 0}, {Material, 0}};
+    static constexpr Pass shared[] = {
+        {Clear, 1}, {P2G, 1}, {GridUpdate, 1}, {G2P, 1},
+        {Clear, 2}, {P2G, 2}, {GridUpdate, 2}, {G2P, 2},
+        {Material, 0}};
+    static constexpr Pass sparse[] = {
+        {ClearBlocks, 0}, {ActivateBlocks, 0},
+        {Clear, 0}, {P2G, 0}, {GridUpdate, 0}, {G2P, 0}, {Material, 0}};
     const bool isSparse = storage == GridStorage::Sparse;
     const std::span<const Pass> passes = isSparse ? std::span<const Pass>(sparse) :
-        storage == GridStorage::Shared ? std::span<const Pass>(sequential) : std::span<const Pass>(together);
+        storage == GridStorage::Shared ? std::span<const Pass>(shared) : std::span<const Pass>(separate);
     const uint32_t timestamps = uint32_t(passes.size()) + 1;
     while (steps) {
         const uint32_t batch = std::min(steps, 128u), count = batch * timestamps;

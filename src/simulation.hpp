@@ -3,8 +3,6 @@
 #include "vulkan_context.hpp"
 #include <array>
 
-enum class GridStorage { Dual, Shared, Sparse };
-
 class Simulation {
   public:
     enum Stage { Clear, P2G, GridUpdate, G2P, Material, ClearBlocks, ActivateBlocks };
