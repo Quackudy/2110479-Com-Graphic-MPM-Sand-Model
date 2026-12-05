@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parents[1]
 paths = [root/'output/scene.bin', root/'output/surface.bin']
@@ -10,7 +11,8 @@ def snapshot():
     return [(p.stat().st_size, p.stat().st_mtime_ns) if p.exists() else None for p in paths]
 
 before = snapshot()
-result = subprocess.run([str(root/'build/ck_mpm_starter'), 'live', '--frames', '180'], cwd=root,
+binary = Path(sys.argv[1]).resolve()
+result = subprocess.run([str(binary), 'live', '--frames', '180'], cwd=root,
                         capture_output=True, text=True)
 print(result.stdout, end='')
 print(result.stderr, end='')
