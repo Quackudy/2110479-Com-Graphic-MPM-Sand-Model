@@ -5,8 +5,10 @@ rendering. Both live simulation and offline calculation use affine transfer
 following the author's CUDA G2P2G implementation, with Drucker–Prager /
 StVK-Hencky sand material.
 
-See [docs/paper_math](docs/paper_math/README.md) for the paper-to-code map and
-the mathematics learning guide, including derivations and prerequisite maps.
+Start with the [simulation walkthrough](docs/paper_math/simulation_walkthrough.pdf)
+to follow one physics step through the C++ and shaders. The
+[paper and mathematics guides](docs/paper_math/README.md) cover the equations
+and their derivations.
 
 ## Read the code
 
