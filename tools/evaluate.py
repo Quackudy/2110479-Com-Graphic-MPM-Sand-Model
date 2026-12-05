@@ -254,6 +254,14 @@ def run(executable, report_path):
                 second_expected = material(g2p(final, second_grid, cfg), cfg)
                 compare('second_affine', matrices(second_final, 36), matrices(second_expected, 36), cfg['grid'], 3e-5)
                 compare('second_F', matrices(second_final, 8), matrices(second_expected, 8), 1, 3e-5)
+                if kernel == 'ck':
+                    reuse = read('reuse_final', 48)
+                    compare('reuse_position_cells', reuse[:, :3], second_final[:, :3], 1/cfg['grid'], 1e-5)
+                    compare('reuse_velocity', reuse[:, 4:7], second_final[:, 4:7], 1, 2e-5)
+                    compare('reuse_affine', matrices(reuse, 36), matrices(second_final, 36), cfg['grid'], 3e-5)
+                    compare('reuse_F', matrices(reuse, 8), matrices(second_final, 8), 1, 3e-5)
+                    compare('reuse_stress', matrices(reuse, 20), matrices(second_final, 20), cfg['young_modulus'], 2e-4)
+                    compare('switch_keeps_state', read('reuse_switched_final', 48), reuse, 1, 0)
                 if taichi_python.exists():
                     subprocess.run([str(taichi_python), str(root/'tools/taichi_reference.py'), str(directory)], check=True)
                     report['taichi_comparison'] = 'Taichi Vulkan affine, CUDA G2P2G equations adapted to dense fixtures plus checked sand material'

@@ -1,3 +1,4 @@
+#include "grid_benchmark.hpp"
 #include "platform.hpp"
 #include "renderer.hpp"
 #include "scene_cache.hpp"
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <numeric>
 #include <sstream>
+#include <string_view>
 namespace {
 using Clock = std::chrono::steady_clock;
 const std::filesystem::path root = PROJECT_DIRECTORY;
@@ -51,7 +53,7 @@ int evaluate(const std::filesystem::path &executable) {
     return platform::runProcess({EVALUATION_PYTHON, root / "tools/evaluate.py", executable,
                                  output / "evaluation.json"});
 }
-void calculate(const std::filesystem::path &executable, const std::filesystem::path &configPath) {
+void calculate(const std::filesystem::path &executable, const std::filesystem::path &configPath, bool reuseGrid) {
     CalculationLock lock;
     Json log{{"started_utc", timestamp()},
              {"settings_file", std::filesystem::absolute(configPath).string()},
@@ -81,7 +83,9 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
                       {"validation", context.validationEnabled()},
                       {"sync_validation", context.syncValidationEnabled()}};
         const auto initial = config.loadParticles();
-        Simulation simulation(context, executable.parent_path(), config, initial);
+        Simulation simulation(context, executable.parent_path(), config, initial, reuseGrid);
+        log["grid_mode"] = simulation.gridMode();
+        log["solver_buffer_bytes"] = simulation.bufferMemory();
         const float maxDt = config.timestep();
         // Warm pipelines and allocations, then restore exactly the initial state.
         simulation.advance(4, maxDt);
@@ -98,7 +102,8 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
                       {"particle_count", initial.size()},
                       {"transfer", "affine"},
                       {"source", "author sand_armadillo assets and Drucker-Prager material"},
-                      {"duration", duration}};
+                      {"duration", duration},
+                      {"grid_mode", simulation.gridMode()}};
         SceneCacheWriter cache(cachePath, static_cast<uint32_t>(initial.size()), frames, config.fps,
                                metadata);
         cache.append(initial);
@@ -162,6 +167,10 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
                                        simulation.gpuMilliseconds.end(), 0.0);
         log["physics_gpu_seconds"] = gpuMs / 1000;
         log["mean_substep_gpu_ms"] = gpuMs / simulation.substeps;
+        log["mean_substep_wall_ms"] = 1000 * physicsWall / simulation.substeps;
+        log["mean_physics_frame_wall_ms"] = 1000 * physicsWall / intervals;
+        log["mean_physics_frame_gpu_ms"] = gpuMs / intervals;
+        log["mean_frame_with_snapshot_wall_ms"] = 1000 * (physicsWall + ioWall) / intervals;
         for (size_t s = 0; s < 5; ++s)
             log["profiling"][Simulation::stageNames[s]] = {
                 {"total_gpu_ms", simulation.gpuMilliseconds[s]},
@@ -189,7 +198,11 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
         std::cout << "Saved " << cachePath << " (" << log["cache_bytes"]
                   << " bytes).\nPhysics GPU: " << gpuMs / 1000
                   << " s | physics wall: " << physicsWall
-                  << " s\nPerformance log: " << output / "performance.jsonl"
+                  << " s | " << simulation.gridMode() << " grid mode | "
+                  << simulation.bufferBytes() / 1048576.0 << " MiB solver buffers\n"
+                  << "Mean: " << log["mean_substep_gpu_ms"] << " ms GPU/step | "
+                  << log["mean_frame_with_snapshot_wall_ms"] << " ms wall/frame with snapshot"
+                  << "\nPerformance log: " << output / "performance.jsonl"
                   << "\nRun ./run.py play to view.\n";
     } catch (const std::exception &e) {
         log["status"] = "failed";
@@ -211,8 +224,11 @@ struct Window {
 struct Controls {
     scene::Camera camera;
     bool captured = false, paused = false, livePhysics = false, restart = false;
+    bool gridButton = false, switchGrid = false;
     double time = 0, lastX = 0, lastY = 0;
 };
+constexpr int gridButtonX = 12, gridButtonY = 12;
+constexpr int gridButtonWidth = 116, gridButtonHeight = 34;
 void configureControls(GLFWwindow *window, Controls &controls) {
     glfwSetWindowUserPointer(window, &controls);
     glfwSetKeyCallback(window, [](GLFWwindow *w, int key, int, int action, int) {
@@ -231,12 +247,24 @@ void configureControls(GLFWwindow *window, Controls &controls) {
             c.time = std::max(0.0, c.time - 0.5);
         if (!c.livePhysics && key == GLFW_KEY_RIGHT)
             c.time += 0.5;
+        if (c.gridButton && key == GLFW_KEY_G)
+            c.switchGrid = true;
         if (key == GLFW_KEY_TAB) {
             c.captured = !c.captured;
             glfwSetInputMode(w, GLFW_CURSOR,
                              c.captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
             glfwGetCursorPos(w, &c.lastX, &c.lastY);
         }
+    });
+    glfwSetMouseButtonCallback(window, [](GLFWwindow *w, int button, int action, int) {
+        auto &c = *static_cast<Controls *>(glfwGetWindowUserPointer(w));
+        if (!c.gridButton || c.captured || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
+            return;
+        double x, y;
+        glfwGetCursorPos(w, &x, &y);
+        if (x >= gridButtonX && x < gridButtonX + gridButtonWidth &&
+            y >= gridButtonY && y < gridButtonY + gridButtonHeight)
+            c.switchGrid = true;
     });
     glfwSetCursorPosCallback(window, [](GLFWwindow *w, double x, double y) {
         auto &c = *static_cast<Controls *>(glfwGetWindowUserPointer(w));
@@ -253,6 +281,50 @@ void configureControls(GLFWwindow *window, Controls &controls) {
         if (std::abs(glm::dot(glm::normalize(rotated), c.camera.up)) < 0.995f)
             c.camera.target = c.camera.position + rotated;
     });
+}
+void drawGridButton(GLFWwindow *window, VulkanContext &context, bool reuse) {
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0) return;
+    const auto extent = context.extent();
+    const double scaleX = double(extent.width) / width, scaleY = double(extent.height) / height;
+    auto rect = [&](int x, int y, int w, int h) {
+        int left = std::clamp(int(x * scaleX), 0, int(extent.width));
+        int top = std::clamp(int(y * scaleY), 0, int(extent.height));
+        int right = std::clamp(int((x + w) * scaleX), left, int(extent.width));
+        int bottom = std::clamp(int((y + h) * scaleY), top, int(extent.height));
+        return vk::ClearRect{{{left, top}, {uint32_t(right-left), uint32_t(bottom-top)}}, 0, 1};
+    };
+    const auto background = rect(gridButtonX, gridButtonY, gridButtonWidth, gridButtonHeight);
+    if (!background.rect.extent.width || !background.rect.extent.height) return;
+    vk::ClearAttachment fill{vk::ImageAspectFlagBits::eColor, 0, {}};
+    fill.clearValue.color = vk::ClearColorValue(reuse ? std::array{.025f,.19f,.14f,1.f}
+                                                     : std::array{.16f,.11f,.25f,1.f});
+    context.command().clearAttachments(fill, background);
+    static constexpr uint8_t glyphs[][7]{
+        {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31}, {14,17,16,23,17,17,14},
+        {30,17,17,30,20,18,17}, {14,4,4,4,4,4,14}, {30,17,17,17,17,17,30},
+        {15,16,16,14,1,1,30}};
+    static constexpr std::string_view alphabet = "12GRIDS";
+    const std::string_view label = reuse ? "1 GRID" : "2 GRIDS";
+    std::vector<vk::ClearRect> strokes;
+    strokes.reserve(128);
+    int x = gridButtonX + (gridButtonWidth - int(label.size()) * 12 + 2) / 2;
+    for (char c : label) {
+        if (c != ' ') {
+            const auto &glyph = glyphs[alphabet.find(c)];
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 5; ++col)
+                    if (glyph[row] & (16 >> col)) {
+                        auto pixel = rect(x + 2*col, gridButtonY + 10 + 2*row, 2, 2);
+                        if (pixel.rect.extent.width && pixel.rect.extent.height)
+                            strokes.push_back(pixel);
+                    }
+        }
+        x += 12;
+    }
+    fill.clearValue.color = vk::ClearColorValue(std::array{.92f,.96f,1.f,1.f});
+    if (!strokes.empty()) context.command().clearAttachments(fill, strokes);
 }
 void moveCamera(GLFWwindow *window, Controls &controls, double delta) {
     auto &c = controls.camera;
@@ -369,13 +441,14 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             throw std::runtime_error("cannot create live window");
         Controls controls;
         controls.livePhysics = true;
+        controls.gridButton = config.kernel == "ck";
         controls.camera.position = {1.05f, .65f, 1.25f};
         controls.camera.target = {.5f, .22f, .6f};
         controls.camera.nearPlane = .01f;
         controls.camera.farPlane = 10;
         configureControls(window.handle, controls);
         VulkanContext context(window.handle, true, true);
-        Simulation simulation(context, executable.parent_path(), config, initial);
+        Simulation simulation(context, executable.parent_path(), config, initial, true);
         const float defaultDt = config.timestep();
         log["dt_seconds"] = defaultDt;
         log["simulated_seconds_per_frame"] = double(defaultDt) * config.stepsPerFrame;
@@ -391,6 +464,15 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                       {"validation", context.validationEnabled()},
                       {"sync_validation", context.syncValidationEnabled()}};
         log["setup_wall_seconds"] = elapsed(setup);
+        log["initial_grid_mode"] = simulation.gridMode();
+        log["grid_mode_buffer_bytes"][simulation.gridMode()] = simulation.bufferMemory();
+        struct ModeTiming {
+            uint64_t steps = 0, updates = 0, frames = 0;
+            double gpuMs = 0, physicsWall = 0, frameWall = 0;
+        };
+        std::array<ModeTiming, 2> modeTimings{};
+        uint32_t switches = 0;
+        double switchWall = 0;
         uint32_t rendered = 0, particleUpdates = 0, resets = 0, maxObservedSteps = 0;
         uint64_t totalSteps = 0;
         double totalSimulated = 0, activeWall = 0, physicsWall = 0, readbackWall = 0;
@@ -402,13 +484,31 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
         std::cout << "Live affine physics + particle spheres: " << initial.size() << " particles, "
                   << config.grid
                   << "^3 physics grid, dt=" << defaultDt << " s, "
-                  << config.stepsPerFrame << " steps/frame, uncapped rendering.\nSpace pause | R/Home reset | Tab mouse | WASD/Q/E camera | Esc close"
+                  << config.stepsPerFrame << " steps/frame, uncapped rendering.\nClick grid button or press G to switch CK grid mode | Space pause | R/Home reset | Tab mouse | WASD/Q/E camera | Esc close"
                   << std::endl;
         while (!glfwWindowShouldClose(window.handle) && (!stopAfter || rendered < stopAfter)) {
             auto frameStart = Clock::now();
             const double frameSeconds = elapsed(previous);
             previous = Clock::now();
             glfwPollEvents();
+            if (controls.switchGrid) {
+                const auto switchStart = Clock::now();
+                try {
+                    simulation.setGridReuse(!simulation.reusesGrid());
+                    ++switches;
+                    log["grid_mode_buffer_bytes"][simulation.gridMode()] = simulation.bufferMemory();
+                    std::cout << "Grid mode: " << simulation.gridMode() << " | "
+                              << simulation.bufferBytes() / 1048576.0 << " MiB solver buffers\n";
+                } catch (const vk::SystemError &e) {
+                    std::cerr << "Grid switch failed: " << e.what() << '\n';
+                } catch (const std::runtime_error &e) {
+                    std::cerr << "Grid switch failed: " << e.what() << '\n';
+                }
+                switchWall += elapsed(switchStart);
+                controls.switchGrid = false;
+                frameStart = Clock::now();
+            }
+            auto &mode = modeTimings[simulation.reusesGrid() ? 1 : 0];
             moveCamera(window.handle, controls, std::min(frameSeconds, .1));
             if (controls.restart) {
                 simulation.reset(initial);
@@ -427,8 +527,14 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                 const double physicsSeconds = elapsed(clock);
                 physicsWall += physicsSeconds;
                 maxObservedSteps = std::max(maxObservedSteps, steps);
-                for (size_t i = 0; i < 5; ++i)
-                    gpuMs[i] += simulation.gpuMilliseconds[i] - before[i];
+                for (size_t i = 0; i < 5; ++i) {
+                    const double delta = simulation.gpuMilliseconds[i] - before[i];
+                    gpuMs[i] += delta;
+                    mode.gpuMs += delta;
+                }
+                mode.steps += steps;
+                mode.physicsWall += physicsSeconds;
+                ++mode.updates;
                 totalSteps += steps;
                 totalSimulated += advance;
                 controls.time += advance;
@@ -448,7 +554,12 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
             renderer.prepareFrame();
             context.beginRendering({.035f, .045f, .065f, 1});
             renderer.draw(controls.camera, 0);
+            if (controls.gridButton) drawGridButton(window.handle, context, simulation.reusesGrid());
             context.endFrame();
+            if (advancing) {
+                ++mode.frames;
+                mode.frameWall += elapsed(frameStart);
+            }
             ++rendered;
             if (advancing) activeWall += elapsed(frameStart);
             const double wall = elapsed(start);
@@ -459,6 +570,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                 std::cout << "dt=" << defaultDt << " s | " << config.stepsPerFrame
                           << " steps/frame | sim/frame=" << double(defaultDt)*config.stepsPerFrame
                           << " s | " << displayFps << " FPS | physics " << displaySpeed << "x"
+                          << " | grids: " << simulation.gridMode()
                           << (controls.paused ? " | paused" : "") << std::endl;
                 lastReportWall = wall;
                 lastReportFrames = rendered;
@@ -470,7 +582,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
                   << " s | " << std::setprecision(1) << displayFps << " FPS | physics "
                   << std::setprecision(2) << displaySpeed << "x | "
                   << (controls.paused ? "paused | " : "")
-                  << "Particle spheres";
+                  << "Grids: " << simulation.gridMode();
             glfwSetWindowTitle(window.handle, title.str().c_str());
         }
         context.device().waitIdle();
@@ -494,9 +606,30 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter) {
         for (size_t i = 0; i < 5; ++i)
             log["gpu_profile_ms"][Simulation::stageNames[i]] = gpuMs[i];
         log["raster_frames"] = rendered;
-        log["physics_buffer_bytes"] =
-            initial.size() * sizeof(Particle) +
-            uint64_t(config.parameters(initial.size(), defaultDt).dims.w) * sizeof(glm::vec4);
+        log["final_grid_mode"] = simulation.gridMode();
+        log["grid_switches"] = switches;
+        log["grid_switch_wall_seconds"] = switchWall;
+        log["solver_buffer_bytes"] = simulation.bufferMemory();
+        log["physics_buffer_bytes"] = simulation.bufferBytes();
+        for (size_t i = 0; i < modeTimings.size(); ++i) {
+            const auto &mode = modeTimings[i];
+            if (!mode.steps) continue;
+            const auto name = i == 1 ? "reuse" : config.kernel == "ck" ? "dual" : "quadratic";
+            log["grid_mode_timing"][name] = {
+                {"substeps", mode.steps}, {"physics_updates", mode.updates},
+                {"rendered_active_frames", mode.frames},
+                {"mean_substep_gpu_ms", mode.gpuMs / mode.steps},
+                {"mean_substep_wall_ms", 1000 * mode.physicsWall / mode.steps},
+                {"mean_physics_frame_wall_ms", 1000 * mode.physicsWall / mode.updates}};
+            if (mode.frames)
+                log["grid_mode_timing"][name]["mean_active_rendered_frame_ms"] =
+                    1000 * mode.frameWall / mode.frames;
+            std::cout << name << ": " << mode.gpuMs / mode.steps << " ms GPU/step | "
+                      << 1000 * mode.physicsWall / mode.updates << " ms physics wall/frame";
+            if (mode.frames)
+                std::cout << " | " << 1000 * mode.frameWall / mode.frames << " ms rendered frame";
+            std::cout << '\n';
+        }
         log["gpu_particle_buffer_bytes"] = renderer.particleBufferBytes();
         log["scene_cache_bytes_written"] = 0;
         log["validation_messages"] = context.validationMessages();
@@ -564,6 +697,16 @@ void fixtures(const std::filesystem::path &directory, const std::filesystem::pat
     simulation.stage(Simulation::G2P, config.timestep());
     simulation.stage(Simulation::Material, config.timestep());
     dump(directory / "second_final.bin", simulation.readParticles());
+    if (config.kernel == "ck") {
+        // Compare both directions of the live switch without resetting between modes.
+        simulation.reset(input);
+        simulation.stage(Simulation::Material, config.timestep());
+        simulation.setGridReuse(true);
+        simulation.advance(2, config.timestep());
+        dump(directory / "reuse_final.bin", simulation.readParticles());
+        simulation.setGridReuse(false);
+        dump(directory / "reuse_switched_final.bin", simulation.readParticles());
+    }
     Json metadata{{"gpu", context.properties().deviceName.data()},
                   {"validation", context.validationEnabled()},
                   {"sync_validation", context.syncValidationEnabled()},
@@ -577,9 +720,22 @@ int main(int argc, char **argv) {
     try {
         const auto exe = platform::executablePath();
         const std::string command = argc >= 2 ? argv[1] : "help";
-        if (command == "calculate" && argc <= 3)
-            calculate(exe, argc == 3 ? std::filesystem::path(argv[2]) : root / "sand.json");
-        else if ((command == "play" || command == "live") &&
+        if (command == "calculate") {
+            bool reuse = true, hasPath = false;
+            auto path = root / "sand.json";
+            for (int i = 2; i < argc; ++i) {
+                std::string_view arg(argv[i]);
+                if (arg == "--dual-grid" && reuse) reuse = false;
+                else if (!arg.starts_with('-') && !hasPath) {
+                    path = argv[i];
+                    hasPath = true;
+                } else throw std::runtime_error("usage: calculate [settings.json] [--dual-grid]");
+            }
+            calculate(exe, path, reuse);
+        } else if (command == "benchmark-grids" && argc <= 3) {
+            benchmarkGrids(exe.parent_path(), argc == 3 ? std::filesystem::path(argv[2]) : root / "sand.json",
+                           output / "grid_reuse_benchmark.json");
+        } else if ((command == "play" || command == "live") &&
                  (argc == 2 || (argc == 4 && std::string(argv[2]) == "--frames"))) {
             uint32_t n = 0;
             if (argc == 4) {
@@ -602,9 +758,10 @@ int main(int argc, char **argv) {
         } else if (command == "help" || command == "--help")
             std::cout
                 << "Usage:\n"
-                   "  ./run.py calculate [settings.json]   Calculate and replace the saved scene\n"
+                   "  ./run.py calculate [settings.json] [--dual-grid]   Calculate and replace the saved scene\n"
                    "  ./run.py live [--frames N]           Live reduced-detail physics and particle spheres\n"
                    "  ./run.py play [--frames N]           Play saved affine particles\n"
+                   "  ./run.py benchmark-grids [settings.json]  Compare CK grid memory and timing\n"
                    "  ./run.py evaluate                    Run numerical reference checks\n"
                    "  ./run.py test                        Build and run the ctest suite (run.py only)\n";
         else

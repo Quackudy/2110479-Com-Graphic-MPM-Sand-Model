@@ -9,8 +9,14 @@ class Simulation {
     static constexpr std::array<const char *, 5> stageNames{"clear_grid", "p2g", "grid_update",
                                                             "g2p", "material_update"};
     Simulation(VulkanContext &context, const std::filesystem::path &shaders,
-               const SimulationConfig &config, const std::vector<Particle> &particles);
+               const SimulationConfig &config, const std::vector<Particle> &particles,
+               bool reuseGrid = false);
     ~Simulation();
+    bool reusesGrid() const { return reuseGrid; }
+    const char *gridMode() const;
+    void setGridReuse(bool reuse);
+    Json bufferMemory() const;
+    uint64_t bufferBytes() const;
     void advance(uint32_t steps, float dt);
     void stage(Stage stage, float dt);
     std::vector<Particle> readParticles();
@@ -28,9 +34,10 @@ class Simulation {
 
   private:
     VulkanContext &context;
-    SimulationConfig config;
     Parameters parameters;
-    Buffer particles, grid, healthBuffer;
+    Buffer particles, grid, partial, healthBuffer;
+    bool reuseGrid = false;
+    uint64_t bufferPeakBytes = 0;
     void *healthMapped = nullptr;
     vk::raii::Pipeline healthPipeline = nullptr;
     vk::raii::DescriptorSetLayout descriptors = nullptr;
@@ -39,6 +46,6 @@ class Simulation {
     vk::raii::PipelineLayout layout = nullptr;
     std::vector<vk::raii::Pipeline> pipelines;
     vk::raii::QueryPool queries = nullptr;
-    void recordStage(Stage stage);
+    void recordStage(Stage stage, uint32_t gridPass = 0);
     void barrier();
 };

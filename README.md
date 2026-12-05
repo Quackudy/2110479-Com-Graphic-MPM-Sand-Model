@@ -43,10 +43,12 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 
 ```sh
 ./run.py live                    # Simulate and view using live.json
-./run.py calculate               # Calculate sand.json and save the scene
+./run.py calculate               # Calculate sand.json, reusing one CK grid buffer
+./run.py calculate --dual-grid   # Use both CK grid buffers for comparison
 ./run.py calculate my.json       # Calculate a custom configuration
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
+./run.py benchmark-grids         # Compare CK grid modes headlessly
 ```
 
 To calculate and immediately replay:
@@ -63,12 +65,34 @@ For a bounded viewing run, use `./run.py live --frames 180` or
 | Key | Action |
 |---|---|
 | Tab | Toggle mouse look |
+| Click the grid button / G | Switch CK grid storage while live |
 | WASD | Move camera |
 | Q / E | Move down / up |
 | Space | Pause / resume |
 | R / Home | Reset live physics or restart saved playback |
 | Left / Right | Seek saved playback by half a second |
 | Esc | Close |
+
+## CK grid memory and timing
+
+CK mode starts with one reusable grid buffer in live and offline simulation.
+In live mode, click **1 GRID** or **2 GRIDS** in the top left while the cursor
+is free. Press **Tab** if you have captured the mouse. Switching keeps the
+current particle state and simulation time. The quadratic kernel uses its
+single grid and has no switch.
+
+Use `./run.py calculate my.json --dual-grid` to calculate with both CK grids
+allocated. Both modes write the same scene format and playback works with either
+mode. Calculation logs include allocated solver bytes, GPU and wall time per
+substep and physics frame, and wall time including snapshot work. Live logs
+also break down timing by grid mode and record the temporary memory peak when
+switching buffers.
+
+Run `./run.py benchmark-grids my.json` to compare the modes without rendering
+or replacing the saved scene. It uses the same initial state, timestep, and
+step count in both modes, writes `output/grid_reuse_benchmark.json`, and
+compares final particle states. See the [grid reuse report](docs/grid_reuse_report.md)
+for measurements and test settings.
 
 ## Live configuration
 

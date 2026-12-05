@@ -3,6 +3,8 @@
 #include "mpm_common.glsl"
 #include "interpolation.glsl"
 layout(local_size_x=128) in;
+struct PartialTransfer { vec4 velocity; mat3 B; };
+layout(std430, set=0, binding=3) buffer PartialTransfers { PartialTransfer partial[]; };
 void main() {
     uint p=gl_GlobalInvocationID.x;
     if (p>=params.dims.x) return;
@@ -10,19 +12,30 @@ void main() {
     uint grids=params.dims.z == 0 ? 2 : 1;
     int radius=params.dims.z == 0 ? 2 : 3;
     vec3 velocity=vec3(0); mat3 B=mat3(0), D=mat3(0);
-    for (uint g=0;g<grids;++g) {
+    uint pass = gridPass();
+    if (pass == 2) {
+        velocity = partial[p].velocity.xyz;
+        B = partial[p].B;
+    }
+    for (uint g=0;g<(pass == 1 ? 1 : grids);++g) {
         ivec3 base; mat3 w;
         interpolation(particle.position.xyz,g,base,w);
         for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
             ivec3 o=ivec3(x,y,z), cell=base+o;
             if (!validNode(cell)) continue;
             float weight=kernelWeight(o,w);
-            vec3 u=nodes[nodeIndex(cell,g)].xyz;
-            velocity+=weight*u;
             vec3 r=nodeOffset(particle.position.xyz,cell,g);
+            if (pass != 1) D+=outerProduct(r,weight*r);
+            // Grid A's moment depends only on x. Its velocity sums were saved before clearing.
+            if (pass == 2 && g == 0) continue;
+            vec3 u=nodes[nodeIndex(cell,pass == 0 ? g : 0)].xyz;
+            velocity+=weight*u;
             B+=outerProduct(u,weight*r);
-            D+=outerProduct(r,weight*r);
         }
+    }
+    if (pass == 1) {
+        partial[p] = PartialTransfer(vec4(velocity,0), B);
+        return;
     }
     float average=1.0/float(grids);
     velocity*=average;

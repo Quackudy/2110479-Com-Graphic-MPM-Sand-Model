@@ -13,7 +13,7 @@ layout(push_constant) uniform Parameters {
     uvec4 dims; // particle count, grid resolution, kernel (0 CK / 1 quadratic), node count
     vec4 step; // dt, dx, particle mass, particle volume
     vec4 material; // mu, lambda, gravity, boundary thickness in grid cells
-    vec4 sand; // sin(friction angle), mass cutoff, unused, unused
+    vec4 sand; // sin(friction angle), mass cutoff, grid pass (0 all / 1 first / 2 second), unused
 } params;
 mat3 deformation(Particle p) { return mat3(p.f0.xyz, p.f1.xyz, p.f2.xyz); }
 mat3 stress(Particle p) { return mat3(p.s0.xyz, p.s1.xyz, p.s2.xyz); }
@@ -22,4 +22,9 @@ bool validNode(ivec3 c) { return all(greaterThanEqual(c, ivec3(0))) && all(lessT
 uint nodeIndex(ivec3 c, uint g) {
     uint n = params.dims.y;
     return ((g*n + uint(c.z))*n + uint(c.y))*n + uint(c.x);
+}
+
+uint gridPass() { return uint(params.sand.z); }
+uint gridInvocation(uint groupWidth) {
+    return gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * groupWidth;
 }

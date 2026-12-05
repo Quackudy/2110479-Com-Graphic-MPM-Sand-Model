@@ -13,7 +13,8 @@ void main() {
         -params.step.x*params.step.w*inverseMoment(particle.position.xyz)*stress(particle);
     uint grids=params.dims.z == 0 ? 2 : 1;
     int radius=params.dims.z == 0 ? 2 : 3;
-    for (uint g=0; g<grids; ++g) {
+    uint pass = gridPass();
+    for (uint g=pass == 0 ? 0 : pass-1; g<(pass == 0 ? grids : pass); ++g) {
         ivec3 base; mat3 w;
         interpolation(particle.position.xyz,g,base,w);
         for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
@@ -22,7 +23,7 @@ void main() {
             float weight=kernelWeight(o,w);
             vec3 r=params.step.y*nodeOffset(particle.position.xyz,cell,g);
             vec3 momentum=weight*(params.step.z*particle.velocity.xyz+contribution*r);
-            uint i=nodeIndex(cell,g);
+            uint i=nodeIndex(cell,pass == 0 ? g : 0);
             atomicAdd(nodes[i].x,momentum.x); atomicAdd(nodes[i].y,momentum.y); atomicAdd(nodes[i].z,momentum.z);
             atomicAdd(nodes[i].w,weight*params.step.z);
         }

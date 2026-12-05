@@ -2,39 +2,33 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <span>
 
 Simulation::Simulation(VulkanContext &context, const std::filesystem::path &shaders,
-                       const SimulationConfig &config, const std::vector<Particle> &initial)
-    : context(context), config(config),
+                       const SimulationConfig &config, const std::vector<Particle> &initial,
+                       bool reuse)
+    : context(context),
       parameters(config.parameters(static_cast<uint32_t>(initial.size()), config.timestep())) {
     if (initial.empty())
         throw std::runtime_error("simulation has no particles");
-    const auto gridBytes = vk::DeviceSize(parameters.dims.w) * sizeof(glm::vec4);
-    if (gridBytes > context.properties().limits.maxStorageBufferRange ||
-        initial.size() * sizeof(Particle) > context.properties().limits.maxStorageBufferRange)
-        throw std::runtime_error("grid or particles exceed maxStorageBufferRange on this GPU; "
-                                 "reduce grid/particle count");
+    if (initial.size() * sizeof(Particle) > context.properties().limits.maxStorageBufferRange)
+        throw std::runtime_error("particles exceed GPU storage buffer limits");
     particles = context.createBuffer(initial.size() * sizeof(Particle),
                                      vk::BufferUsageFlagBits::eStorageBuffer |
                                          vk::BufferUsageFlagBits::eTransferDst |
                                          vk::BufferUsageFlagBits::eTransferSrc,
                                      vk::MemoryPropertyFlagBits::eDeviceLocal);
-    grid = context.createBuffer(
-        gridBytes, vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferSrc,
-        vk::MemoryPropertyFlagBits::eDeviceLocal);
-    reset(initial);
     healthBuffer = context.createBuffer(sizeof(Health), vk::BufferUsageFlagBits::eStorageBuffer,
                                         vk::MemoryPropertyFlagBits::eHostVisible |
                                             vk::MemoryPropertyFlagBits::eHostCoherent);
-    healthMapped = healthBuffer.memory.mapMemory(0, sizeof(Health));
-    std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
-    for (uint32_t i = 0; i < 3; ++i)
+    std::array<vk::DescriptorSetLayoutBinding, 4> bindings{};
+    for (uint32_t i = 0; i < bindings.size(); ++i)
         bindings[i] = {i, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute};
     vk::DescriptorSetLayoutCreateInfo di{};
-    di.bindingCount = 3;
+    di.bindingCount = bindings.size();
     di.pBindings = bindings.data();
     descriptors = vk::raii::DescriptorSetLayout(context.device(), di);
-    vk::DescriptorPoolSize size{vk::DescriptorType::eStorageBuffer, 3};
+    vk::DescriptorPoolSize size{vk::DescriptorType::eStorageBuffer, uint32_t(bindings.size())};
     vk::DescriptorPoolCreateInfo pi{};
     pi.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
     pi.maxSets = 1;
@@ -47,19 +41,8 @@ Simulation::Simulation(VulkanContext &context, const std::filesystem::path &shad
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &raw;
     set = std::move(vk::raii::DescriptorSets(context.device(), ai).front());
-    std::array<vk::DescriptorBufferInfo, 3> buffers{
-        {{*particles.handle, 0, initial.size() * sizeof(Particle)},
-         {*grid.handle, 0, gridBytes},
-         {*healthBuffer.handle, 0, sizeof(Health)}}};
-    std::array<vk::WriteDescriptorSet, 3> writes{};
-    for (uint32_t i = 0; i < 3; ++i) {
-        writes[i].dstSet = *set;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = vk::DescriptorType::eStorageBuffer;
-        writes[i].pBufferInfo = &buffers[i];
-    }
-    context.device().updateDescriptorSets(writes, {});
+    setGridReuse(reuse);
+    reset(initial);
     vk::PushConstantRange push{vk::ShaderStageFlagBits::eCompute, 0, sizeof(Parameters)};
     vk::PipelineLayoutCreateInfo li{};
     li.setLayoutCount = 1;
@@ -81,8 +64,9 @@ Simulation::Simulation(VulkanContext &context, const std::filesystem::path &shad
     healthPipeline = vk::raii::Pipeline(context.device(), nullptr, healthInfo);
     vk::QueryPoolCreateInfo qi{};
     qi.queryType = vk::QueryType::eTimestamp;
-    qi.queryCount = 6 * 128;
+    qi.queryCount = 10 * 128;
     queries = vk::raii::QueryPool(context.device(), qi);
+    healthMapped = healthBuffer.memory.mapMemory(0, sizeof(Health));
 }
 Simulation::~Simulation() {
     try {
@@ -92,6 +76,63 @@ Simulation::~Simulation() {
     } catch (const std::exception &e) {
         std::cerr << "Simulation shutdown: " << e.what() << '\n';
     }
+}
+namespace {
+uint64_t allocationBytes(const Buffer &buffer) {
+    return *buffer.handle ? buffer.handle.getMemoryRequirements().size : 0;
+}
+}
+const char *Simulation::gridMode() const {
+    return parameters.dims.z != 0 ? "quadratic" : reuseGrid ? "reuse" : "dual";
+}
+uint64_t Simulation::bufferBytes() const {
+    return allocationBytes(particles) + allocationBytes(grid) + allocationBytes(partial) +
+           allocationBytes(healthBuffer);
+}
+Json Simulation::bufferMemory() const {
+    return {{"particles", allocationBytes(particles)}, {"grid", allocationBytes(grid)},
+            {"partial_transfer", allocationBytes(partial)}, {"health", allocationBytes(healthBuffer)},
+            {"total", bufferBytes()}, {"peak_including_mode_switch", bufferPeakBytes}};
+}
+void Simulation::setGridReuse(bool reuse) {
+    reuse = reuse && parameters.dims.z == 0;
+    if (*grid.handle && reuse == reuseGrid) return;
+    const uint32_t n = parameters.dims.y;
+    const uint32_t nodes = n * n * n * (parameters.dims.z == 0 && !reuse ? 2 : 1);
+    const auto gridBytes = vk::DeviceSize(nodes) * sizeof(glm::vec4);
+    // The dual path never accesses the partial buffer, but the descriptor must be valid.
+    constexpr auto partialStride = 4 * sizeof(glm::vec4);
+    const auto partialBytes = vk::DeviceSize(reuse ? parameters.dims.x : 1u) * partialStride;
+    const auto limit = context.properties().limits.maxStorageBufferRange;
+    if (gridBytes > limit || partialBytes > limit)
+        throw std::runtime_error("grid storage exceeds GPU buffer limits; reduce grid resolution");
+
+    context.device().waitIdle();
+    auto newGrid = context.createBuffer(
+        gridBytes, vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferSrc,
+        vk::MemoryPropertyFlagBits::eDeviceLocal);
+    auto newPartial = context.createBuffer(partialBytes, vk::BufferUsageFlagBits::eStorageBuffer,
+                                           vk::MemoryPropertyFlagBits::eDeviceLocal);
+    bufferPeakBytes = std::max(bufferPeakBytes, bufferBytes() + allocationBytes(newGrid) +
+                                               allocationBytes(newPartial));
+    std::array<vk::DescriptorBufferInfo, 4> buffers{
+        {{*particles.handle, 0, vk::DeviceSize(parameters.dims.x) * sizeof(Particle)},
+         {*newGrid.handle, 0, gridBytes},
+         {*healthBuffer.handle, 0, sizeof(Health)},
+         {*newPartial.handle, 0, partialBytes}}};
+    std::array<vk::WriteDescriptorSet, 4> writes{};
+    for (uint32_t i = 0; i < writes.size(); ++i) {
+        writes[i].dstSet = *set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = vk::DescriptorType::eStorageBuffer;
+        writes[i].pBufferInfo = &buffers[i];
+    }
+    context.device().updateDescriptorSets(writes, {});
+    std::swap(grid, newGrid);
+    std::swap(partial, newPartial);
+    parameters.dims.w = nodes;
+    reuseGrid = reuse;
 }
 void Simulation::reset(const std::vector<Particle> &initial) {
     if (initial.size() != parameters.dims.x)
@@ -127,13 +168,17 @@ void Simulation::barrier() {
     dep.pMemoryBarriers = &mb;
     context.command().pipelineBarrier2(dep);
 }
-void Simulation::recordStage(Stage s) {
+void Simulation::recordStage(Stage s, uint32_t gridPass) {
+    parameters.sand.z = float(gridPass);
     auto &cmd = context.command();
     cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *pipelines[s]);
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *layout, 0, *set, {});
     cmd.pushConstants<Parameters>(*layout, vk::ShaderStageFlagBits::eCompute, 0, parameters);
     const uint32_t count = (s == Clear || s == GridUpdate) ? parameters.dims.w : parameters.dims.x;
-    cmd.dispatch((count + 127) / 128, 1, 1);
+    const uint32_t groups = (count + 127) / 128;
+    // Keep every dispatch below Vulkan's portable group count limit per axis.
+    const uint32_t rows = (groups + 65534) / 65535;
+    cmd.dispatch((groups + rows - 1) / rows, rows, 1);
     barrier();
 }
 void Simulation::stage(Stage s, float dt) {
@@ -144,17 +189,24 @@ void Simulation::stage(Stage s, float dt) {
 }
 void Simulation::advance(uint32_t steps, float dt) {
     parameters.step.x = dt;
+    struct Pass { Stage stage; uint32_t grid; };
+    static constexpr Pass together[]{{Clear,0}, {P2G,0}, {GridUpdate,0}, {G2P,0}, {Material,0}};
+    static constexpr Pass sequential[]{{Clear,1}, {P2G,1}, {GridUpdate,1}, {G2P,1},
+                                       {Clear,2}, {P2G,2}, {GridUpdate,2}, {G2P,2}, {Material,0}};
+    const std::span<const Pass> passes = reuseGrid ? std::span<const Pass>(sequential)
+                                                 : std::span<const Pass>(together);
+    const uint32_t timestamps = uint32_t(passes.size()) + 1;
     while (steps) {
-        const uint32_t batch = std::min(steps, 128u), count = batch * 6;
+        const uint32_t batch = std::min(steps, 128u), count = batch * timestamps;
         context.beginCommands();
         context.command().resetQueryPool(*queries, 0, count);
         for (uint32_t k = 0; k < batch; ++k) {
             context.command().writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *queries,
-                                              6 * k);
-            for (uint32_t s = 0; s < 5; ++s) {
-                recordStage(static_cast<Stage>(s));
+                                              timestamps * k);
+            for (uint32_t s = 0; s < passes.size(); ++s) {
+                recordStage(passes[s].stage, passes[s].grid);
                 context.command().writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands,
-                                                  *queries, 6 * k + s + 1);
+                                                  *queries, timestamps * k + s + 1);
             }
         }
         context.submitAndWait();
@@ -167,8 +219,9 @@ void Simulation::advance(uint32_t steps, float dt) {
         const uint32_t bits = context.timestampBits();
         const uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t(1) << bits) - 1);
         for (uint32_t k = 0; k < batch; ++k)
-            for (uint32_t s = 0; s < 5; ++s)
-                gpuMilliseconds[s] += double((times[6 * k + s + 1] - times[6 * k + s]) & mask) *
+            for (uint32_t s = 0; s < passes.size(); ++s)
+                gpuMilliseconds[passes[s].stage] +=
+                    double((times[timestamps * k + s + 1] - times[timestamps * k + s]) & mask) *
                                       context.properties().limits.timestampPeriod / 1e6;
         substeps += batch;
         steps -= batch;
