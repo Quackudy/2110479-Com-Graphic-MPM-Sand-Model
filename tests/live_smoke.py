@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Desktop/GPU integration check: live evolution without touching scene caches."""
 import json
-import os
 from pathlib import Path
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parents[1]
 paths = [root/'output/scene.bin', root/'output/surface.bin']
@@ -11,7 +11,7 @@ def snapshot():
     return [(p.stat().st_size, p.stat().st_mtime_ns) if p.exists() else None for p in paths]
 
 before = snapshot()
-binary = root/'build'/('ck_mpm_starter.exe' if os.name == 'nt' else 'ck_mpm_starter')
+binary = Path(sys.argv[1]).resolve()
 result = subprocess.run([str(binary), 'live', '--frames', '180'], cwd=root,
                         capture_output=True, text=True)
 print(result.stdout, end='')
