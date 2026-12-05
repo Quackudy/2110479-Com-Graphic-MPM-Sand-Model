@@ -18,6 +18,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
              {"scene", "sand_armadillo"}};
     auto begin = Clock::now();
     try {
+        // Check the settings and numerical reference before starting the offline scene.
         const auto config = SimulationConfig::load(configPath);
         log["settings"] = config.json();
         const int evaluationStatus = runReferenceChecks(executable);
@@ -29,6 +30,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
         }
         if (evaluationStatus)
             throw std::runtime_error("reference checks failed; see output/evaluation.json");
+        // Run physics without a window or renderer.
         VulkanContext context(nullptr, true);
         log["gpu"] = {{"name", context.properties().deviceName.data()},
                       {"vendor_id", context.properties().vendorID},
@@ -52,6 +54,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
         log["saved_frames"] = frames;
         log["particle_count"] = initial.size();
         log["sound_cfl_dt_seconds"] = maxDt;
+        // Save positions at the requested frame rate, starting with the initial state.
         Json metadata{{"settings", config.json()},
                       {"created_utc", log["started_utc"]},
                       {"particle_count", initial.size()},
@@ -80,6 +83,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
             simulation.advance(steps, dt);
             physicsWall += elapsed(start);
             start = Clock::now();
+            // Read and validate the snapshot before writing it to the cache.
             auto state = simulation.readParticles();
             glm::vec3 low(1e9f), high(-1e9f), center(0);
             maxSpeed = 0;
@@ -114,6 +118,7 @@ void calculate(const std::filesystem::path &executable, const std::filesystem::p
         if (context.validationMessages())
             throw std::runtime_error(
                 "Vulkan validation reported warnings/errors; previous scene retained");
+        // Report compute timing separately from snapshot readback and disk writes.
         log["substeps"] = simulation.substeps;
         log["solver_buffer_bytes"] = simulation.bufferMemory();
         if (simulation.gridStorage() == GridStorage::Sparse)

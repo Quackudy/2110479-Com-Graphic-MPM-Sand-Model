@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "mpm_common.glsl"
 layout(local_size_x=128) in;
+// Grid update. Turn momentum into velocity and apply gravity and boundaries.
 void main() {
     uint i=gridInvocation(gl_WorkGroupSize.x), n=params.dims.y;
     if (poolOverflow() || i>=gridWorkNodes()) return;
@@ -10,6 +11,7 @@ void main() {
         velocity=nodes[i].xyz/nodes[i].w;
         velocity.y+=params.step.x*params.material.z;
     }
+    // Use the logical node coordinate to identify the sticky boundary layers.
     ivec3 c=sparseEnabled() ? ivec3(sparseNodePosition(i)) : ivec3(i%n,(i/n)%n,(i/(n*n))%n);
     float b=params.material.w;
     if (any(lessThan(vec3(c),vec3(b))) || any(greaterThanEqual(vec3(c),vec3(n)-b))) velocity=vec3(0);

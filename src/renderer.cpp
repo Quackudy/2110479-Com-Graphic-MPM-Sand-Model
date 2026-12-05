@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 
+// Bind the live solver buffer or allocate the two buffers used by saved playback.
 Renderer::Renderer(VulkanContext &context, const std::filesystem::path &shaders, uint32_t particles,
                    float radius, float floorHeight, const Buffer *liveParticles)
     : context(context), shaders(shaders), count(particles), radius(radius), floorHeight(floorHeight) {
@@ -76,6 +77,7 @@ void Renderer::createPipelines() {
     pipeline = createPipeline();
     generation = context.swapchainGeneration();
 }
+// Configure the particle draw shaders and match the current render target formats.
 vk::raii::Pipeline Renderer::createPipeline() {
     auto vert =
              context.loadShader(shaders / "particle.vert.spv"),
@@ -131,6 +133,7 @@ vk::raii::Pipeline Renderer::createPipeline() {
     info.layout = *layout;
     return vk::raii::Pipeline(context.device(), nullptr, info);
 }
+// Upload the two saved snapshots surrounding the current playback time.
 void Renderer::setFrames(const std::vector<float> &a, const std::vector<float> &b) {
     if (liveParticleMode)
         throw std::runtime_error("renderer does not own particle playback buffers");
@@ -141,6 +144,7 @@ void Renderer::setFrames(const std::vector<float> &a, const std::vector<float> &
     context.writeBuffer(current, a.data(), a.size() * sizeof(float));
     context.writeBuffer(next, b.data(), b.size() * sizeof(float));
 }
+// Synchronize live compute writes with the vertex shader's particle reads.
 void Renderer::prepareFrame() {
     if (liveParticleMode) {
         vk::MemoryBarrier2 barrier{};
@@ -157,6 +161,7 @@ void Renderer::prepareFrame() {
         return;
     }
 }
+// Send the camera and draw one floor instance plus one instance per particle.
 void Renderer::draw(const scene::Camera &camera, float alpha) {
     if (generation != context.swapchainGeneration())
         createPipelines();

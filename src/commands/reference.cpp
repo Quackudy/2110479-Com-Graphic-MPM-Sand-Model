@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 namespace commands {
+// Run the Python evaluator for both standalone checks and offline calculation.
 int runReferenceChecks(const std::filesystem::path &executable) {
     std::filesystem::remove(output / "evaluation.json");
     return platform::runProcess({EVALUATION_PYTHON, root / "tools/evaluate.py", executable,
@@ -24,6 +25,7 @@ template <class T> void dump(const std::filesystem::path &file, const std::vecto
 }
 
 void fixtures(const std::filesystem::path &directory, const std::filesystem::path &shaders, bool healthOnly) {
+    // Read a small particle fixture supplied by the Python evaluator.
     auto config = SimulationConfig::load(directory / "config.json");
     auto path = directory / "input.bin";
     auto bytes = std::filesystem::file_size(path);
@@ -46,6 +48,7 @@ void fixtures(const std::filesystem::path &directory, const std::filesystem::pat
         return;
     }
     simulation.stage(Simulation::Material, config.timestep());
+    // Save pass outputs so the CPU reference can locate any transfer error.
     dump(directory / "material.bin", simulation.readParticles());
     simulation.stage(Simulation::Clear, config.timestep());
     simulation.stage(Simulation::P2G, config.timestep());
@@ -64,6 +67,7 @@ void fixtures(const std::filesystem::path &directory, const std::filesystem::pat
     simulation.stage(Simulation::G2P, config.timestep());
     simulation.stage(Simulation::Material, config.timestep());
     dump(directory / "second_final.bin", simulation.readParticles());
+    // Compare both alternate grid layouts against the dense two-step result.
     if (config.kernel == "ck") {
         // Check that changing storage preserves the live particle state.
         simulation.reset(input);

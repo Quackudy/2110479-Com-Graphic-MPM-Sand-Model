@@ -7,12 +7,15 @@ struct Particle {
     vec4 plastic;
     vec4 c0; vec4 c1; vec4 c2;
 };
+// Particles persist across steps. The grid stores XYZ momentum or velocity and mass.
 layout(std430, set=0, binding=0) buffer Particles { Particle particles[]; };
 layout(std430, set=0, binding=1) buffer Grid { vec4 nodes[]; };
+// The sparse lookup maps logical blocks to slots and slots back to logical blocks.
 layout(std430, set=0, binding=4) buffer SparseIndex {
     uint activeBlocks, peakActiveBlocks, completedSteps, reserved;
     uint pages[];
 };
+// The CPU sends these settings with each dispatch. See Parameters in simulation_config.hpp.
 layout(push_constant) uniform Parameters {
     uvec4 dims; // particle count, grid resolution, kernel (0 CK / 1 quadratic), node count
     vec4 step; // dt, dx, particle mass, particle volume
@@ -20,10 +23,12 @@ layout(push_constant) uniform Parameters {
     vec4 sand; // sin(friction angle), mass cutoff, grid pass (0 all / 1 first / 2 second), unused
     uvec4 sparse; // pool capacity in blocks (0 dense), step in batch, page count, block axis size
 } params;
+// Reassemble the padded matrix columns stored in each particle.
 mat3 deformation(Particle p) { return mat3(p.f0.xyz, p.f1.xyz, p.f2.xyz); }
 mat3 stress(Particle p) { return mat3(p.s0.xyz, p.s1.xyz, p.s2.xyz); }
 mat3 affine(Particle p) { return mat3(p.c0.xyz, p.c1.xyz, p.c2.xyz); }
 bool validNode(ivec3 c) { return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(params.dims.y))); }
+// Resolve coordinates for dense grids and the sparse block pool.
 bool sparseEnabled() { return params.sparse.x != 0; }
 bool poolOverflow() { return sparseEnabled() && activeBlocks > params.sparse.x; }
 uint blockKey(uvec3 b, uint g) {
@@ -48,6 +53,7 @@ uint nodeIndex(ivec3 c, uint g) {
 }
 
 uint gridPass() { return uint(params.sand.z); }
+// Flatten the two dispatch dimensions used for large grids.
 uint gridInvocation(uint groupWidth) {
     return gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * groupWidth;
 }

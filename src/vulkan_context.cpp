@@ -45,6 +45,7 @@ bool containsName(const std::vector<Properties> &properties, const char *name) {
 
 } // namespace
 
+// Bring up a Vulkan device with a swapchain only when a window is present.
 VulkanContext::VulkanContext(GLFWwindow *window, bool compute, bool uncapped)
     : window(window), compute(compute || !window), uncapped(uncapped) {
     createInstance();
@@ -73,6 +74,7 @@ VulkanContext::~VulkanContext() {
     }
 }
 
+// Enable the required instance extensions and optional validation layers.
 void VulkanContext::createInstance() {
     uint32_t glfwCount = 0;
     const char **glfwExtensions = window ? glfwGetRequiredInstanceExtensions(&glfwCount) : nullptr;
@@ -130,6 +132,7 @@ void VulkanContext::setupDebugMessenger() {
     }
 }
 
+// Connect Vulkan presentation to the GLFW window.
 void VulkanContext::createSurface() {
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
     if (glfwCreateWindowSurface(*instance, window, nullptr, &rawSurface) != VK_SUCCESS)
@@ -137,6 +140,7 @@ void VulkanContext::createSurface() {
     surface = vk::raii::SurfaceKHR(instance, rawSurface);
 }
 
+// Request a queue and enable the GPU features required by rendering or compute.
 void VulkanContext::createDevice() {
     float priority = 1.f;
     vk::DeviceQueueCreateInfo queueInfo{};
@@ -165,6 +169,7 @@ void VulkanContext::createDevice() {
     queue = vk::raii::Queue(device_, queueFamily, 0);
 }
 
+// Create the command buffer and synchronization objects used for submissions.
 void VulkanContext::createCommandResources() {
     vk::CommandPoolCreateInfo poolInfo{};
     poolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
@@ -184,6 +189,7 @@ void VulkanContext::createSyncObjects() {
     frameFence = vk::raii::Fence(device_, fenceInfo);
 }
 
+// Find compatible GPU or host-visible memory for an allocation.
 uint32_t VulkanContext::findMemoryType(uint32_t types, vk::MemoryPropertyFlags properties) {
     const auto memory = gpu.getMemoryProperties();
     for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
@@ -215,6 +221,7 @@ void VulkanContext::writeBuffer(Buffer &buffer, const void *data, vk::DeviceSize
     buffer.memory.unmapMemory();
 }
 
+// Select a GPU that supports the requested queue, features, and presentation.
 void VulkanContext::pickDevice() {
     auto candidates = instance.enumeratePhysicalDevices();
     int bestScore = -1;
@@ -269,6 +276,7 @@ void VulkanContext::pickDevice() {
                                  "atomic add and timestamps)");
 }
 
+// Create the display images and the depth and multisample render targets.
 void VulkanContext::createSwapchainResources() {
     createSwapchain();
     createImageViews();
@@ -418,6 +426,7 @@ void VulkanContext::createAttachmentResources() {
                          vk::ImageAspectFlagBits::eColor, colorMemory, colorImage, colorView);
 }
 
+// Rebuild window-sized resources after resizing or an invalidated swapchain.
 bool VulkanContext::recreateSwapchain() {
     int width = 0, height = 0;
     glfwGetFramebufferSize(window, &width, &height);
@@ -453,6 +462,7 @@ bool VulkanContext::beginFrame(const std::array<float, 4> &) {
     return true;
 }
 
+// Prepare and clear render targets for this frame's draw commands.
 void VulkanContext::beginRendering(const std::array<float, 4> &background) {
     vk::ImageMemoryBarrier2 barrier{};
     // Match the acquire semaphore's wait stage before touching the image.
@@ -518,6 +528,7 @@ void VulkanContext::beginRendering(const std::array<float, 4> &background) {
     command_.beginRendering(rendering);
 }
 
+// Submit graphics commands and present the finished image.
 void VulkanContext::endFrame() {
     command_.endRendering();
     vk::ImageMemoryBarrier2 barrier{};
@@ -566,6 +577,7 @@ void VulkanContext::endFrame() {
         throw std::runtime_error("cannot present swapchain image");
 }
 
+// Begin a compute or copy batch once the previous submission is finished.
 void VulkanContext::beginCommands() {
     if (device_.waitForFences(*frameFence, vk::True, UINT64_MAX) != vk::Result::eSuccess)
         throw std::runtime_error("cannot wait for command fence");
@@ -588,6 +600,7 @@ void VulkanContext::submitAndWait() {
         throw std::runtime_error("compute submission did not complete");
 }
 
+// Copy device-local storage through a CPU-readable staging buffer.
 void VulkanContext::readBuffer(const Buffer &buffer, void *data, vk::DeviceSize size) {
     auto staging = createBuffer(size, vk::BufferUsageFlagBits::eTransferDst,
                                 vk::MemoryPropertyFlagBits::eHostVisible |
@@ -614,6 +627,7 @@ void VulkanContext::readBuffer(const Buffer &buffer, void *data, vk::DeviceSize 
     staging.memory.unmapMemory();
 }
 
+// Load the SPIR-V binary compiled from a shader at build time.
 vk::raii::ShaderModule VulkanContext::loadShader(const std::filesystem::path &path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input)

@@ -16,6 +16,7 @@ double milliseconds(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Summarize the distribution of measured frame times.
 Json timing(std::vector<double> samples) {
     std::sort(samples.begin(), samples.end());
     return {{"mean", std::accumulate(samples.begin(), samples.end(), 0.0) / samples.size()},
@@ -24,6 +25,7 @@ Json timing(std::vector<double> samples) {
             {"max", samples.back()}};
 }
 
+// Measure motion of the two armadillos using the original particle ordering.
 Json groupMotion(const std::vector<Particle> &particles) {
     double center[2]{}, speed[2]{};
     const auto half = particles.size() / 2;
@@ -36,6 +38,7 @@ Json groupMotion(const std::vector<Particle> &particles) {
             {"mean_velocity_z", {speed[0] / half, speed[1] / half}}};
 }
 
+// Compare matching particle IDs against the separate dense grid baseline.
 Json compareParticles(const std::vector<Particle> &dual, const std::vector<Particle> &reuse,
                       uint32_t grid) {
     double dx2 = 0, maxDx = 0, dv2 = 0, df2 = 0, f2 = 0;
@@ -65,6 +68,7 @@ Json compareParticles(const std::vector<Particle> &dual, const std::vector<Parti
 
 void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem::path &settings,
                     const std::filesystem::path &reportPath) {
+    // Set up one headless workload with the same step size and count for each layout.
     const auto config = SimulationConfig::load(settings);
     if (config.kernel != "ck") throw std::runtime_error("grid comparison requires the CK kernel");
     const auto initial = config.loadParticles();
@@ -82,8 +86,10 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
                 {"timing_scope", "Headless fixed-step batches with per-frame GPU health checks. "
                                  "Final comparison readback, rendering and disk I/O are excluded."}};
     std::vector<Particle> dual;
+    // Create and measure one layout at a time so their allocations do not overlap.
     for (auto storage : {GridStorage::Dual, GridStorage::Shared, GridStorage::Sparse}) {
         Simulation simulation(context, shaders, config, initial, storage);
+        // Warm up GPU passes and allow the sparse pool to grow before timing.
         simulation.advance(4, dt);
         if (storage == GridStorage::Sparse)
             report["sparse_warmup"] = simulation.sparseStatistics();
@@ -92,6 +98,7 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
         physicsTimes.reserve(frames);
         frameTimes.reserve(frames);
         float maxSpeed = 0;
+        // Time physics first, then include the health check in a separate frame measurement.
         for (uint32_t frame = 0; frame < frames; ++frame) {
             const auto begin = Clock::now();
             simulation.advance(config.stepsPerFrame, dt);
@@ -121,6 +128,7 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
         std::cout << simulation.gridBufferLabel() << ": " << simulation.bufferBytes() / 1048576.0
                   << " MiB | " << gpuMs / simulation.substeps << " ms GPU/step | "
                   << mode["wall_ms_per_frame_with_health_check"]["mean"] << " ms wall/frame\n";
+        // Read particles after timing so the state comparison does not affect measured frame time.
         auto final = simulation.readParticles();
         mode["final_group_motion"] = groupMotion(final);
         if (storage == GridStorage::Dual) dual = std::move(final);

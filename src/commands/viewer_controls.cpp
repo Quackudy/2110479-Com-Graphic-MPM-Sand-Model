@@ -20,6 +20,7 @@ constexpr int gridButtonX = 12, gridButtonY = 12;
 constexpr int gridButtonWidth = 216, gridButtonHeight = 34;
 }
 
+// Translate window input into camera movement and viewer commands.
 void configureControls(GLFWwindow *window, Controls &controls) {
     glfwSetWindowUserPointer(window, &controls);
     glfwSetKeyCallback(window, [](GLFWwindow *w, int key, int, int action, int) {
@@ -73,6 +74,7 @@ void configureControls(GLFWwindow *window, Controls &controls) {
             c.camera.target = c.camera.position + rotated;
     });
 }
+// Draw the live storage mode as a clickable overlay.
 void drawGridButton(GLFWwindow *window, VulkanContext &context, std::string_view label, GridStorage storage) {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
@@ -122,6 +124,7 @@ void drawGridButton(GLFWwindow *window, VulkanContext &context, std::string_view
     fill.clearValue.color = vk::ClearColorValue(std::array{.92f,.96f,1.f,1.f});
     if (!strokes.empty()) context.command().clearAttachments(fill, strokes);
 }
+// Move the camera in the direction it faces using the current key state.
 void moveCamera(GLFWwindow *window, Controls &controls, double delta) {
     auto &c = controls.camera;
     glm::vec3 forward = glm::normalize(c.target - c.position),

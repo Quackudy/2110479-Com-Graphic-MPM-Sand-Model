@@ -12,6 +12,7 @@ import numpy as np
 import taichi as ti
 
 
+# Optional Taichi solver used as an independent reference for the staged transfers.
 @ti.data_oriented
 class Reference:
     def __init__(self, p, cfg):
@@ -49,6 +50,7 @@ class Reference:
         return ti.Vector([self.p[p, 0], self.p[p, 1], self.p[p, 2]])
 
     @ti.func
+    # Select CK or quadratic interpolation and compute the node weights.
     def weights(self, pos, g):
         base = ti.Vector.zero(ti.i32, 3)
         w = ti.Matrix.zero(ti.f32, 3, 3)
@@ -195,6 +197,7 @@ class Reference:
             self.save_matrix(p, 36, C)
 
 
+# Run the reference on the fixture directory used by the Python evaluator.
 def main(directory):
     cfg = json.loads((directory/'config.json').read_text())
     p = np.fromfile(directory/'input.bin', dtype='<f4').reshape(-1, 48)

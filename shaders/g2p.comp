@@ -3,8 +3,10 @@
 #include "mpm_common.glsl"
 #include "interpolation.glsl"
 layout(local_size_x=128) in;
+// Store the first grid's velocity sums across the shared-buffer clear.
 struct PartialTransfer { vec4 velocity; mat3 B; };
 layout(std430, set=0, binding=3) buffer PartialTransfers { PartialTransfer partial[]; };
+// Grid to particle. Gather updated node velocities to update each particle.
 void main() {
     uint p=gl_GlobalInvocationID.x;
     if (p>=params.dims.x || poolOverflow()) return;
@@ -17,6 +19,7 @@ void main() {
         velocity = partial[p].velocity.xyz;
         B = partial[p].B;
     }
+    // Accumulate weighted velocity and the moments used to fit an affine velocity field.
     for (uint g=0;g<(pass == 1 ? 1 : grids);++g) {
         ivec3 base; mat3 w;
         interpolation(particle.position.xyz,g,base,w);
@@ -37,6 +40,7 @@ void main() {
         partial[p] = PartialTransfer(vec4(velocity,0), B);
         return;
     }
+    // Once both CK grids have contributed, update velocity, deformation, and position.
     float average=1.0/float(grids);
     velocity*=average;
     mat3 C=B*inverse(D)/params.step.y;

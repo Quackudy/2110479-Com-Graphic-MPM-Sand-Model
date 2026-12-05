@@ -3,6 +3,7 @@
 #include "mpm_common.glsl"
 #include "material.glsl"
 layout(local_size_x=128) in;
+// Apply the sand plasticity rule and store the stress for the next P2G pass.
 void main() {
     uint p=gl_GlobalInvocationID.x;
     if (p>=params.dims.x || poolOverflow()) return;

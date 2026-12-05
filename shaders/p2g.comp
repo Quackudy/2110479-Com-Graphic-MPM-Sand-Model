@@ -4,6 +4,7 @@
 #include "mpm_common.glsl"
 #include "interpolation.glsl"
 layout(local_size_x=128) in;
+// Particle to grid. Each GPU thread transfers one particle's mass and momentum.
 void main() {
     uint p=gl_GlobalInvocationID.x;
     if (p>=params.dims.x || poolOverflow()) return;
@@ -11,6 +12,7 @@ void main() {
     // Match the author CUDA G2P2G force convention: D inverse multiplies stress on the left.
     mat3 contribution=params.step.z*affine(particle)
         -params.step.x*params.step.w*inverseMoment(particle.position.xyz)*stress(particle);
+    // Select both CK grids together or one staggered grid for the shared-buffer pass.
     uint grids=params.dims.z == 0 ? 2 : 1;
     int radius=params.dims.z == 0 ? 2 : 3;
     uint pass = gridPass();
@@ -23,6 +25,7 @@ void main() {
             float weight=kernelWeight(o,w);
             vec3 r=params.step.y*nodeOffset(particle.position.xyz,cell,g);
             vec3 momentum=weight*(params.step.z*particle.velocity.xyz+contribution*r);
+            // Particles can share a node, so add their contributions atomically.
             uint i=nodeIndex(cell,pass == 0 ? g : 0);
             atomicAdd(nodes[i].x,momentum.x); atomicAdd(nodes[i].y,momentum.y); atomicAdd(nodes[i].z,momentum.z);
             atomicAdd(nodes[i].w,weight*params.step.z);

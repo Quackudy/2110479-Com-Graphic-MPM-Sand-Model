@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 
+# Convert between padded GPU records and ordinary 3×3 matrices for NumPy.
 def matrices(p, start):
     return p[:, start:start+12].reshape(-1, 3, 4)[:, :, :3].transpose(0, 2, 1).astype(np.float64)
 
@@ -18,6 +19,7 @@ def store(p, start, a):
     p[:, start:start+12].reshape(-1, 3, 4)[:, :, :3] = a.transpose(0, 2, 1)
 
 
+# Independent CPU calculation of sand stress and the plastic deformation update.
 def material(p, cfg):
     out = p.copy()
     F = matrices(p, 8)
@@ -46,6 +48,7 @@ def material(p, cfg):
     return out
 
 
+# Build the CPU list of nodes and weights touched by each particle.
 def neighbors(position, cfg):
     n = cfg['grid']
     for g in range(2 if cfg['kernel'] == 'ck' else 1):
@@ -72,6 +75,7 @@ def neighbors(position, cfg):
                     yield ((g*n+c[2])*n+c[1])*n+c[0], weight, offset
 
 
+# Evaluate the CPU particle-to-grid transfer, including momentum from stress.
 def p2g(p, cfg):
     n = cfg['grid']
     grid = np.zeros(((2 if cfg['kernel'] == 'ck' else 1)*n**3, 4))
@@ -90,6 +94,7 @@ def p2g(p, cfg):
     return grid
 
 
+# Evaluate the CPU gravity and sticky boundary updates.
 def grid_update(grid, cfg):
     out = grid.copy()
     cutoff = 1e-7*255951/cfg['particles_per_model']*cfg['density']*1e-8
@@ -106,6 +111,7 @@ def grid_update(grid, cfg):
     return out
 
 
+# Evaluate the CPU grid-to-particle transfer and deformation update.
 def g2p(p, grid, cfg):
     out = p.copy()
     F = matrices(p, 8)
@@ -128,6 +134,7 @@ def g2p(p, grid, cfg):
     return out
 
 
+# Build a deterministic particle case with different deformation and boundary states.
 def fixture():
     rng = np.random.default_rng(20261103)
     p = np.zeros((64, 48), dtype='<f4')
@@ -159,6 +166,7 @@ def error(a, b, scale=1):
             'max_normalized': float(np.abs(delta).max()/scale), 'normalization_scale': float(scale)}
 
 
+# Run the GPU fixtures, compare them with the references, and save the error measurements.
 def run(executable, report_path):
     root = Path(__file__).resolve().parents[1]
     report = {'status': 'running', 'created_utc': datetime.now(timezone.utc).isoformat(),

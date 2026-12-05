@@ -19,6 +19,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
              {"transfer", "affine"}};
     auto setup = Clock::now();
     try {
+        // Load initial particles and open the window used for physics and drawing.
         const auto config = SimulationConfig::load(root / "live.json", true);
         const auto initial = config.loadParticles();
         const float grainRadius = 0.0018f * std::cbrt(65536.0f / initial.size());
@@ -48,6 +49,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
         log["simulated_seconds_per_frame"] = double(defaultDt) * config.stepsPerFrame;
         if (!std::isfinite(defaultDt) || defaultDt <= 0)
             throw std::runtime_error("invalid live timestep");
+        // Warm up the GPU passes, then let the renderer read the solver's particle buffer.
         simulation.advance(1, defaultDt);
         simulation.reset(initial);
         Renderer renderer(context, executable.parent_path(), initial.size(), grainRadius,
@@ -60,6 +62,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
         log["setup_wall_seconds"] = elapsed(setup);
         log["initial_grid_mode"] = simulation.gridMode();
         log["grid_mode_buffer_bytes"][simulation.gridMode()] = simulation.bufferMemory();
+        // Track timing for each storage mode visited during this run.
         struct ModeTiming {
             uint64_t steps = 0, updates = 0, frames = 0;
             double gpuMs = 0, physicsWall = 0, frameWall = 0;
@@ -89,6 +92,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
             auto frameStart = Clock::now();
             const double frameSeconds = elapsed(previous);
             previous = Clock::now();
+            // Handle input between frames so buffer changes happen between physics updates.
             glfwPollEvents();
             if (controls.switchGrid) {
                 const auto switchStart = Clock::now();
@@ -118,6 +122,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                 controls.time = 0;
                 ++resets;
             }
+            // Advance exactly the configured substeps unless the simulation is paused.
             const bool advancing = !controls.paused;
             if (advancing) {
                 const uint32_t steps = config.stepsPerFrame;
@@ -141,6 +146,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                 totalSimulated += advance;
                 controls.time += advance;
                 clock = Clock::now();
+                // Read only a small GPU health summary before drawing the new state.
                 const auto health = simulation.health();
                 if (health.flags || !std::isfinite(health.maxSpeed))
                     throw std::runtime_error("invalid live physics state: GPU flags=" +
@@ -149,6 +155,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                 readbackWall += elapsed(clock);
                 ++particleUpdates;
             }
+            // Draw spheres directly from the GPU particle buffer, then present the frame.
             if (!context.beginFrame({.035f, .045f, .065f, 1})) {
                 if (advancing) activeWall += elapsed(frameStart);
                 continue;
@@ -180,6 +187,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                 lastReportSim = totalSimulated;
                 lastReportActive = activeWall;
             }
+            // Show the current simulation time, FPS, and storage mode in the title.
             std::ostringstream title;
             title << "CK-MPM LIVE affine | " << std::fixed << std::setprecision(2) << controls.time
                   << " s | " << std::setprecision(1) << displayFps << " FPS | physics "
@@ -188,6 +196,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                   << simulation.gridBufferLabel();
             glfwSetWindowTitle(window.handle, title.str().c_str());
         }
+        // Finish the last frame before writing the run summary.
         context.device().waitIdle();
         log["status"] = "live_complete";
         log["wall_seconds"] = elapsed(start);

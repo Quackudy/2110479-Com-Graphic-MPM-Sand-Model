@@ -1,4 +1,5 @@
 #version 450
+// Playback uses packed XYZ. Live mode reads positions from the full particle record.
 layout(constant_id=0) const uint particleStride=3;
 layout(set=0,binding=0,std140) uniform Frame {
     mat4 view;
@@ -23,6 +24,7 @@ float grainRandom(uint id, uint salt) {
     return float(grainHash(id ^ salt) >> 8) / 16777216.0;
 }
 const vec2 corners[6]=vec2[](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,-1),vec2(1,1),vec2(-1,1));
+// Draw the floor quad and a camera-facing quad for each particle.
 void main() {
     uv=corners[gl_VertexIndex];
     floorFlag=gl_InstanceIndex==0 ? 1 : 0;
@@ -36,6 +38,7 @@ void main() {
         uint p=gl_InstanceIndex-1;
         uint i=particleStride*p;
         vec3 a=vec3(currentFrame.xyz[i],currentFrame.xyz[i+1],currentFrame.xyz[i+2]);
+        // Interpolate between saved frames during playback.
         vec3 b=a;
         if (particleStride==3)
             b=vec3(nextFrame.xyz[i],nextFrame.xyz[i+1],nextFrame.xyz[i+2]);

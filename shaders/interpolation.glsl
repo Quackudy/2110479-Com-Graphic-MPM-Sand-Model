@@ -1,4 +1,5 @@
 const float TWO_PI = 6.283185307179586;
+// Find the first neighboring node and the one-dimensional weights for each axis.
 void interpolation(vec3 position, uint grid, out ivec3 base, out mat3 weights) {
     vec3 xp = position / params.step.y;
     if (params.dims.z == 0) {
@@ -13,6 +14,7 @@ void interpolation(vec3 position, uint grid, out ivec3 base, out mat3 weights) {
         weights = mat3(0.5*(1.5-d)*(1.5-d), 0.75-(d-1)*(d-1), 0.5*(d-0.5)*(d-0.5));
     }
 }
+// Multiply the three axis weights to get the weight for a 3D node.
 float kernelWeight(ivec3 o, mat3 w) {
     return w[o.x].x * w[o.y].y * w[o.z].z;
 }
@@ -22,6 +24,7 @@ vec3 nodeOffset(vec3 position, ivec3 cell, uint grid) {
     float shift = params.dims.z == 0 ? (grid == 0 ? -0.25 : 0.25) : 0.0;
     return vec3(cell) + shift - position / params.step.y;
 }
+// Build the weighted offset moment that scales the stress contribution in P2G.
 mat3 inverseMoment(vec3 position) {
     uint grids = params.dims.z == 0 ? 2 : 1;
     int radius = params.dims.z == 0 ? 2 : 3;

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "mpm_common.glsl"
 layout(local_size_x=128) in;
+// Clear grid mass and momentum before particle contributions are added.
 void main() {
     uint i=gridInvocation(gl_WorkGroupSize.x);
     if (!poolOverflow() && i<gridWorkNodes()) nodes[i]=vec4(0);

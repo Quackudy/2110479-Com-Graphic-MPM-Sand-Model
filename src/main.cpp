@@ -6,6 +6,7 @@
 #include <string_view>
 
 namespace {
+// Translate the storage flags shared by live and offline calculation.
 std::optional<GridStorage> gridStorageFlag(std::string_view arg) {
     if (arg == "--sparse-grid-buffers") return GridStorage::Sparse;
     if (arg == "--separate-grid-buffers") return GridStorage::Dual;
@@ -13,6 +14,7 @@ std::optional<GridStorage> gridStorageFlag(std::string_view arg) {
 }
 } // namespace
 
+// Parse command arguments and hand off to the corresponding file in src/commands.
 int main(int argc, char **argv) {
     try {
         const auto exe = platform::executablePath();
@@ -56,6 +58,7 @@ int main(int argc, char **argv) {
                 commands::live(exe, n, storage.value_or(GridStorage::Shared));
             else
                 commands::play(n);
+        // The Python evaluator invokes these internal commands to read GPU test results.
         } else if ((command == "_fixtures" || command == "_health") && argc == 3)
             commands::fixtures(argv[2], exe.parent_path(), command == "_health");
         else if (command == "evaluate" && argc == 2) {

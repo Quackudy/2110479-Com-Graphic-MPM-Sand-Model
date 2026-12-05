@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 namespace commands {
+// Shared clock helpers for wall time and log timestamps.
 double elapsed(Clock::time_point begin) {
     return std::chrono::duration<double>(Clock::now() - begin).count();
 }
@@ -14,6 +15,7 @@ std::string timestamp() {
     s << std::put_time(&tm, "%Y-%m-%dT%H:%M:%SZ");
     return s.str();
 }
+// Append a JSON record to the performance log.
 void logRun(const Json &log) {
     std::ofstream file(output / "performance.jsonl", std::ios::app);
     file.exceptions(std::ios::badbit | std::ios::failbit);

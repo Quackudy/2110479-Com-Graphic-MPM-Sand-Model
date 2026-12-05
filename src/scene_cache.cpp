@@ -3,6 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
+// Write the header and run metadata to a temporary file.
 SceneCacheWriter::SceneCacheWriter(const std::filesystem::path &path, uint32_t particles,
                                    uint32_t frames, uint32_t fps, const Json &metadata)
     : path(path), temporary(path.string() + ".tmp") {
@@ -29,6 +30,7 @@ SceneCacheWriter::~SceneCacheWriter() {
         std::filesystem::remove(temporary, ec);
     }
 }
+// Store one frame of XYZ positions in particle ID order.
 void SceneCacheWriter::append(const std::vector<Particle> &particles) {
     if (particles.size() != header.particles || written >= header.frames)
         throw std::runtime_error("cache frame dimensions differ");
@@ -52,6 +54,7 @@ void SceneCacheWriter::commit() {
                             path); // Same-directory rename keeps the previous scene until success.
     committed = true;
 }
+// Check the version and file size before offering random access to frames.
 SceneCacheReader::SceneCacheReader(const std::filesystem::path &path)
     : input(path, std::ios::binary) {
     if (!input)
@@ -74,6 +77,7 @@ SceneCacheReader::SceneCacheReader(const std::filesystem::path &path)
         throw std::runtime_error("cannot read scene metadata");
     metadata = Json::parse(json);
 }
+// Seek directly to the requested XYZ snapshot.
 std::vector<float> SceneCacheReader::frame(uint32_t index) {
     if (index >= header.frames)
         throw std::runtime_error("playback frame out of range");

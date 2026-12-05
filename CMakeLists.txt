@@ -24,6 +24,7 @@ find_program(GLSLC glslc REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(EVALUATION_PYTHON ${Python3_EXECUTABLE})
 
+# Compile the compute and draw shaders into SPIR-V files beside the executable.
 set(SHADER_NAMES particle.vert particle.frag clear_grid.comp p2g.comp grid_update.comp g2p.comp material_update.comp particle_health.comp clear_blocks.comp activate_blocks.comp)
 foreach(NAME IN LISTS SHADER_NAMES)
   add_custom_command(
@@ -35,6 +36,7 @@ foreach(NAME IN LISTS SHADER_NAMES)
   list(APPEND SHADERS ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.spv)
 endforeach()
 
+# Build the command entry point, simulation, and viewer together.
 add_executable(ck_mpm_starter
   src/main.cpp
   src/commands/calculate.cpp
@@ -60,6 +62,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(ck_mpm_starter PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
 endif()
 
+# Register checks for configuration, numerical results, and rendering.
 include(CTest)
 if(BUILD_TESTING)
   add_executable(scene_test tests/scene_test.cpp src/scene.cpp)

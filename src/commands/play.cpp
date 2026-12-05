@@ -13,6 +13,7 @@
 
 namespace commands {
 void play(uint32_t stopAfter) {
+    // Validate the saved scene and create a renderer for its particle positions.
     SceneCacheReader cache(cachePath);
     const auto transfer = cache.metadata.value("transfer", std::string("unknown"));
     if (transfer != "affine")
@@ -50,9 +51,11 @@ void play(uint32_t stopAfter) {
         if (!controls.paused) controls.time += seconds;
         controls.time = std::clamp(controls.time, 0.0, duration);
         moveCamera(window.handle, controls, std::min(seconds,.1));
+        // Convert playback time to a saved frame index and interpolation fraction.
         const float frame = controls.time * cache.header.fps;
         const uint32_t index = std::min(uint32_t(frame), cache.header.frames-1);
         if (!context.beginFrame({.035f,.045f,.065f,1})) continue;
+        // Keep two adjacent snapshots on the GPU and prefetch the following one.
         if (index != loaded) {
             if (loaded != UINT32_MAX && index == loaded+1 && prefetched.valid()) {
                 a = std::move(b);
@@ -67,6 +70,7 @@ void play(uint32_t stopAfter) {
             if (index+2 < cache.header.frames)
                 prefetched = std::async(std::launch::async,[&cache,index]{return cache.frame(index+2);});
         }
+        // Interpolate the cached positions and draw the scene.
         context.beginRendering({.035f,.045f,.065f,1});
         renderer.draw(controls.camera,frame-index);
         context.endFrame();
