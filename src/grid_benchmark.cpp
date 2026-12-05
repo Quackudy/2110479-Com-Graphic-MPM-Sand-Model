@@ -97,7 +97,7 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
             frameTimes.push_back(milliseconds(begin));
             if (health.flags || !std::isfinite(health.maxSpeed))
                 throw std::runtime_error("invalid benchmark state in " +
-                                         std::string(simulation.gridMode()) + " mode at frame " +
+                                         std::string(simulation.gridBufferLabel()) + " mode at frame " +
                                          std::to_string(frame + 1));
             maxSpeed = std::max(maxSpeed, health.maxSpeed);
         }
@@ -115,7 +115,7 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
         for (size_t i = 0; i < Simulation::stageNames.size(); ++i)
             mode["gpu_stage_ms_per_step"][Simulation::stageNames[i]] =
                 simulation.gpuMilliseconds[i] / simulation.substeps;
-        std::cout << simulation.gridMode() << ": " << simulation.bufferBytes() / 1048576.0
+        std::cout << simulation.gridBufferLabel() << ": " << simulation.bufferBytes() / 1048576.0
                   << " MiB | " << gpuMs / simulation.substeps << " ms GPU/step | "
                   << mode["wall_ms_per_frame_with_health_check"]["mean"] << " ms wall/frame\n";
         auto final = simulation.readParticles();

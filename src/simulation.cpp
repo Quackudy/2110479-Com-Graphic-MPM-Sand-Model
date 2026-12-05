@@ -85,6 +85,10 @@ uint64_t allocationBytes(const Buffer &buffer) {
 const char *Simulation::gridMode() const {
     return parameters.dims.z != 0 ? "quadratic" : reuseGrid ? "reuse" : "dual";
 }
+const char *Simulation::gridBufferLabel() const {
+    return parameters.dims.z != 0 ? "Quadratic buffer" :
+           reuseGrid ? "Shared buffer" : "Separate buffers";
+}
 uint64_t Simulation::bufferBytes() const {
     return allocationBytes(particles) + allocationBytes(grid) + allocationBytes(partial) +
            allocationBytes(healthBuffer);

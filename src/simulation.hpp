@@ -14,6 +14,7 @@ class Simulation {
     ~Simulation();
     bool reusesGrid() const { return reuseGrid; }
     const char *gridMode() const;
+    const char *gridBufferLabel() const;
     void setGridReuse(bool reuse);
     Json bufferMemory() const;
     uint64_t bufferBytes() const;

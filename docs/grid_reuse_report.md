@@ -8,10 +8,11 @@ The experiment implements the independent grid processing suggested in
 
 ## What changes
 
-The baseline stores both grids and runs one dispatch for each of clear,
-particle-to-grid, grid update, grid-to-particle and material update.
-Reuse runs the first four passes for grid A, then repeats them for grid B
-using the same grid buffer. Grid A saves the weighted velocity and affine
+**Separate buffers** (dual in the benchmark JSON) stores both grids and runs
+one dispatch for each of clear, particle-to-grid, grid update, grid-to-particle
+and material update.
+**Shared buffer** (reuse in the JSON) runs the first four passes for grid A,
+then repeats them for grid B using the same grid buffer. Grid A saves the weighted velocity and affine
 velocity moment (B_A) per particle. Grid B adds to those sums and calculates
 the combined position moment (D_A + D_B) from weights and offsets.
 The solver updates velocity, deformation, position and material once, after
@@ -129,7 +130,7 @@ directory relative to your settings file. For the benchmark command,
 | `kernel` | ck | ck |
 
 For offline end-to-end timing, run `calculate` with and without
-`--dual-grid`. The performance log separately records wall time per simulated
+`--separate-grid-buffers`. The performance log records wall time per simulated
 frame before and after snapshot readback, checking and writing. For live runs,
 the same log records per-mode GPU step time, physics wall time per update,
 and wall time per active rendered frame. Switch overhead gets its own timing.

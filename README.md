@@ -44,7 +44,7 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 ```sh
 ./run.py live                    # Simulate and view using live.json
 ./run.py calculate               # Calculate sand.json, reusing one CK grid buffer
-./run.py calculate --dual-grid   # Use both CK grid buffers for comparison
+./run.py calculate --separate-grid-buffers   # Keep one buffer per CK grid
 ./run.py calculate my.json       # Calculate a custom configuration
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
@@ -65,7 +65,7 @@ For a bounded viewing run, use `./run.py live --frames 180` or
 | Key | Action |
 |---|---|
 | Tab | Toggle mouse look |
-| Click the grid button / G | Switch CK grid storage while live |
+| Click the buffer label / G | Switch CK buffer storage while live |
 | WASD | Move camera |
 | Q / E | Move down / up |
 | Space | Pause / resume |
@@ -75,18 +75,21 @@ For a bounded viewing run, use `./run.py live --frames 180` or
 
 ## CK grid memory and timing
 
-CK mode starts with one reusable grid buffer in live and offline simulation.
-In live mode, click **1 GRID** or **2 GRIDS** in the top left while the cursor
-is free. Press **Tab** if you have captured the mouse. Switching keeps the
-current particle state and simulation time. The quadratic kernel uses its
-single grid and has no switch.
+Both storage modes process two staggered CK grids per physics step.
+**Shared buffer** is the default for live and offline simulation. It processes
+grid A, saves its contributions, then clears and reuses the same buffer for
+grid B. **Separate buffers** keeps one buffer allocated for each grid.
 
-Use `./run.py calculate my.json --dual-grid` to calculate with both CK grids
-allocated. Both modes write the same scene format and playback works with either
-mode. Calculation logs include allocated solver bytes, GPU and wall time per
-substep and physics frame, and wall time including snapshot work. Live logs
-also break down timing by grid mode and record the temporary memory peak when
-switching buffers.
+In live mode, click the buffer label in the top left while the cursor is free,
+or press **G**. Press **Tab** to release the cursor. Switching keeps the current
+particle state and simulation time. The quadratic kernel uses one grid and has
+no switch.
+
+Use `./run.py calculate my.json --separate-grid-buffers` to select separate
+buffers offline. Both modes use the same saved scene format. Calculation logs
+include solver buffer bytes, GPU and wall time per substep and physics frame,
+and wall time including snapshot work. Live logs break down timing by storage
+mode and record the temporary memory peak while switching buffers.
 
 Run `./run.py benchmark-grids my.json` to compare the modes without rendering
 or replacing the saved scene. It uses the same initial state, timestep, and
