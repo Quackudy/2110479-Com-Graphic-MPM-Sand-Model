@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
 project(ck_mpm_vulkan_starter LANGUAGES CXX)
 
+# Export the real include paths and flags for clangd.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # One flat output directory for every generator: shaders (.spv) are loaded from
 # next to the executable, and the generator expression stops multi-config
 # generators (Visual Studio) from appending Debug/ or Release/.

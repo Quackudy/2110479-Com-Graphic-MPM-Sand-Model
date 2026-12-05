@@ -52,6 +52,11 @@ Playback reads positions from [the scene cache](src/scene_cache.cpp).
   `third_party/CK-MPM`; `run.py` fetches it and only the two sand-armadillo
   particle files it needs.
 
+If you use clangd, configure the project once with `./run.py --help` or
+`cmake -S . -B build`. With Ninja or Makefiles, CMake writes
+`build/compile_commands.json`, which gives clangd the build's include paths
+and flags. Restart clangd if it still shows errors from before configuration.
+
 ## Windows (experimental, not yet tested)
 
 The C++ sources avoid POSIX-only calls (`src/platform.cpp` holds the Linux and
