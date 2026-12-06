@@ -3,7 +3,6 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
-#include <span>
 
 // Create the solver's persistent buffers, shader bindings, pipelines, and timers.
 Simulation::Simulation(VulkanContext &context, const std::filesystem::path &shaders,
@@ -92,11 +91,11 @@ uint64_t allocationBytes(const Buffer &buffer) {
 }
 // Keep short report keys separate from the labels displayed to the user.
 const char *Simulation::gridMode() const {
-    return parameters.dims.z != 0 ? "quadratic" : storage == GridStorage::Sparse ? "sparse" :
+    return parameters.kernel != 0 ? "quadratic" : storage == GridStorage::Sparse ? "sparse" :
            storage == GridStorage::Shared ? "reuse" : "dual";
 }
 const char *Simulation::gridBufferLabel() const {
-    return parameters.dims.z != 0 ? "Quadratic buffer" :
+    return parameters.kernel != 0 ? "Quadratic buffer" :
            storage == GridStorage::Sparse ? "Sparse blocks" :
            storage == GridStorage::Shared ? "Shared buffer" : "Separate buffers";
 }
@@ -112,29 +111,29 @@ Json Simulation::bufferMemory() const {
             {"peak_including_mode_switch", bufferPeakBytes}};
 }
 Json Simulation::sparseStatistics() const {
-    return {{"capacity_blocks", parameters.sparse.x}, {"peak_active_blocks", sparsePeakBlocks},
+    return {{"capacity_blocks", parameters.blockCapacity}, {"peak_active_blocks", sparsePeakBlocks},
             {"pool_growths", sparseGrowths}, {"status_readback_bytes", sparseStatusBytes}};
 }
 // Pick the initial grid allocation for the requested storage mode.
 void Simulation::setGridStorage(GridStorage mode) {
-    if (parameters.dims.z != 0) mode = GridStorage::Dual;
+    if (parameters.kernel != 0) mode = GridStorage::Dual;
     if (*grid.handle && mode == storage) return;
-    const uint32_t side = (parameters.dims.y + 3) / 4, pageCount = 2 * side * side * side;
+    const uint32_t side = (parameters.gridResolution + 3) / 4, pageCount = 2 * side * side * side;
     const uint32_t capacity = mode == GridStorage::Sparse
-        ? std::min(pageCount, std::max(32u, (parameters.dims.x + 127) / 128)) : 0u;
+        ? std::min(pageCount, std::max(32u, (parameters.particleCount + 127) / 128)) : 0u;
     allocateGrid(mode, capacity);
 }
 // Replace grid and scratch buffers while preserving particle state.
 void Simulation::allocateGrid(GridStorage mode, uint32_t capacity) {
-    const uint32_t n = parameters.dims.y;
+    const uint32_t n = parameters.gridResolution;
     const uint32_t side = (n + 3) / 4, pageCount = 2 * side * side * side;
     const bool reuse = mode == GridStorage::Shared;
     const uint32_t nodes = capacity ? capacity * 64 :
-        n * n * n * (parameters.dims.z == 0 && !reuse ? 2 : 1);
+        n * n * n * (parameters.kernel == 0 && !reuse ? 2 : 1);
     const auto gridBytes = vk::DeviceSize(nodes) * sizeof(glm::vec4);
     // Bind small valid placeholders for buffers unused by a storage mode.
     constexpr auto partialStride = 4 * sizeof(glm::vec4);
-    const auto partialBytes = vk::DeviceSize(reuse ? parameters.dims.x : 1u) * partialStride;
+    const auto partialBytes = vk::DeviceSize(reuse ? parameters.particleCount : 1u) * partialStride;
     const auto blockIndexBytes = sizeof(SparseStats) +
         vk::DeviceSize(capacity ? pageCount + capacity : 0u) * sizeof(uint32_t);
     const auto limit = context.properties().limits.maxStorageBufferRange;
@@ -154,7 +153,7 @@ void Simulation::allocateGrid(GridStorage mode, uint32_t capacity) {
     bufferPeakBytes = std::max(bufferPeakBytes, bufferBytes() + allocationBytes(newGrid) +
                                                allocationBytes(newPartial) + allocationBytes(newIndex));
     std::array<vk::DescriptorBufferInfo, 5> buffers{
-        {{*particles.handle, 0, vk::DeviceSize(parameters.dims.x) * sizeof(Particle)},
+        {{*particles.handle, 0, vk::DeviceSize(parameters.particleCount) * sizeof(Particle)},
          {*newGrid.handle, 0, gridBytes},
          {*healthBuffer.handle, 0, sizeof(Health)},
          {*newPartial.handle, 0, partialBytes},
@@ -171,13 +170,16 @@ void Simulation::allocateGrid(GridStorage mode, uint32_t capacity) {
     std::swap(grid, newGrid);
     std::swap(partial, newPartial);
     std::swap(blockIndex, newIndex);
-    parameters.dims.w = nodes;
-    parameters.sparse = {capacity, 0, pageCount, side};
+    parameters.nodeCount = nodes;
+    parameters.blockCapacity = capacity;
+    parameters.batchStep = 0;
+    parameters.pageCount = pageCount;
+    parameters.blocksPerAxis = side;
     storage = mode;
 }
 // Restore the starting particles and clear the accumulated timing counters.
 void Simulation::reset(const std::vector<Particle> &initial) {
-    if (initial.size() != parameters.dims.x)
+    if (initial.size() != parameters.particleCount)
         throw std::runtime_error("reset particle count differs");
     auto staging = context.createBuffer(
         initial.size() * sizeof(Particle), vk::BufferUsageFlagBits::eTransferSrc,
@@ -215,14 +217,14 @@ void Simulation::barrier() {
     context.command().pipelineBarrier2(dep);
 }
 // Bind one shader and dispatch enough GPU threads for its input.
-void Simulation::recordStage(Stage s, uint32_t gridPass) {
-    parameters.sand.z = float(gridPass);
+void Simulation::recordStage(Stage s, GridPass gridPass) {
+    parameters.gridPass = gridPass;
     auto &cmd = context.command();
     cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *pipelines[s]);
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *layout, 0, *set, {});
     cmd.pushConstants<Parameters>(*layout, vk::ShaderStageFlagBits::eCompute, 0, parameters);
-    const uint32_t count = (s == Clear || s == GridUpdate) ? parameters.dims.w :
-                           s == ClearBlocks ? parameters.sparse.z : parameters.dims.x;
+    const uint32_t count = (s == Clear || s == GridUpdate) ? parameters.nodeCount :
+                           s == ClearBlocks ? parameters.pageCount : parameters.particleCount;
     const uint32_t groups = (count + 127) / 128;
     // Keep every dispatch below Vulkan's portable group count limit per axis.
     const uint32_t rows = (groups + 65534) / 65535;
@@ -233,7 +235,7 @@ void Simulation::recordStage(Stage s, uint32_t gridPass) {
 void Simulation::stage(Stage s, float dt) {
     if (storage == GridStorage::Sparse)
         throw std::runtime_error("sparse grid storage requires a full substep");
-    parameters.step.x = dt;
+    parameters.dt = dt;
     context.beginCommands();
     recordStage(s);
     context.submitAndWait();
@@ -257,20 +259,36 @@ void Simulation::copySparseStatus() {
     mb.dstAccessMask = vk::AccessFlagBits2::eHostRead;
     cmd.pipelineBarrier2(dep);
 }
+void Simulation::accumulateGpuTimings(std::span<const Pass> passes, uint32_t batch) {
+    const uint32_t timestamps = uint32_t(passes.size()) + 1;
+    const uint32_t count = batch * timestamps;
+    std::vector<uint64_t> times(count);
+    auto result = vkGetQueryPoolResults(
+        static_cast<VkDevice>(*context.device()), static_cast<VkQueryPool>(*queries), 0, count,
+        times.size() * 8, times.data(), 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    if (result != VK_SUCCESS)
+        throw std::runtime_error("cannot read GPU timestamps");
+    const uint32_t bits = context.timestampBits();
+    const uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t(1) << bits) - 1);
+    for (uint32_t k = 0; k < batch; ++k)
+        for (uint32_t s = 0; s < passes.size(); ++s)
+            gpuMilliseconds[passes[s].stage] +=
+                double((times[timestamps * k + s + 1] - times[timestamps * k + s]) & mask) *
+                                  context.properties().limits.timestampPeriod / 1e6;
+}
 // Select a substep schedule and process the requested steps in GPU batches.
 void Simulation::advance(uint32_t steps, float dt) {
-    parameters.step.x = dt;
-    // Grid pass 0 uses both grids, 1 uses grid A, and 2 uses grid B.
-    struct Pass { Stage stage; uint32_t grid; };
+    parameters.dt = dt;
+    using enum GridPass;
     static constexpr Pass separate[] = {
-        {Clear, 0}, {P2G, 0}, {GridUpdate, 0}, {G2P, 0}, {Material, 0}};
+        {Clear}, {P2G}, {GridUpdate}, {G2P}, {Material}};
     static constexpr Pass shared[] = {
-        {Clear, 1}, {P2G, 1}, {GridUpdate, 1}, {G2P, 1},
-        {Clear, 2}, {P2G, 2}, {GridUpdate, 2}, {G2P, 2},
-        {Material, 0}};
+        {Clear, GridAOnly}, {P2G, GridAOnly}, {GridUpdate, GridAOnly}, {G2P, GridAOnly},
+        {Clear, GridBOnly}, {P2G, GridBOnly}, {GridUpdate, GridBOnly}, {G2P, GridBOnly},
+        {Material}};
     static constexpr Pass sparse[] = {
-        {ClearBlocks, 0}, {ActivateBlocks, 0},
-        {Clear, 0}, {P2G, 0}, {GridUpdate, 0}, {G2P, 0}, {Material, 0}};
+        {ClearBlocks}, {ActivateBlocks},
+        {Clear}, {P2G}, {GridUpdate}, {G2P}, {Material}};
     const bool isSparse = storage == GridStorage::Sparse;
     const std::span<const Pass> passes = isSparse ? std::span<const Pass>(sparse) :
         storage == GridStorage::Shared ? std::span<const Pass>(shared) : std::span<const Pass>(separate);
@@ -293,7 +311,7 @@ void Simulation::advance(uint32_t steps, float dt) {
         }
         // Record timestamps around each pass so wait time on the CPU stays separate.
         for (uint32_t k = 0; k < batch; ++k) {
-            parameters.sparse.y = k;
+            parameters.batchStep = k;
             context.command().writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *queries,
                                               timestamps * k);
             for (uint32_t s = 0; s < passes.size(); ++s) {
@@ -304,20 +322,7 @@ void Simulation::advance(uint32_t steps, float dt) {
         }
         if (isSparse) copySparseStatus();
         context.submitAndWait();
-        // Read timestamp differences and accumulate GPU milliseconds for each stage.
-        std::vector<uint64_t> times(count);
-        auto result = vkGetQueryPoolResults(
-            static_cast<VkDevice>(*context.device()), static_cast<VkQueryPool>(*queries), 0, count,
-            times.size() * 8, times.data(), 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-        if (result != VK_SUCCESS)
-            throw std::runtime_error("cannot read GPU timestamps");
-        const uint32_t bits = context.timestampBits();
-        const uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t(1) << bits) - 1);
-        for (uint32_t k = 0; k < batch; ++k)
-            for (uint32_t s = 0; s < passes.size(); ++s)
-                gpuMilliseconds[passes[s].stage] +=
-                    double((times[timestamps * k + s + 1] - times[timestamps * k + s]) & mask) *
-                                      context.properties().limits.timestampPeriod / 1e6;
+        accumulateGpuTimings(passes, batch);
         // Count completed steps and grow the sparse pool if the batch ran out of blocks.
         uint32_t finished = batch;
         if (isSparse) {
@@ -326,14 +331,14 @@ void Simulation::advance(uint32_t steps, float dt) {
             sparseStatusBytes += sizeof(stats);
             sparsePeakBlocks = std::max({sparsePeakBlocks, stats.peak, stats.active});
             finished = stats.completed;
-            if (finished > batch || (finished < batch && stats.active <= parameters.sparse.x))
+            if (finished > batch || (finished < batch && stats.active <= parameters.blockCapacity))
                 throw std::runtime_error("invalid sparse-grid step counter");
             if (finished < batch) {
-                if (stats.active > parameters.sparse.z)
+                if (stats.active > parameters.pageCount)
                     throw std::runtime_error("invalid sparse-grid active count");
                 // The failed step and the remaining dispatches left the particles untouched.
-                const uint32_t capacity = std::min(parameters.sparse.z,
-                    std::max(stats.active, 2 * parameters.sparse.x));
+                const uint32_t capacity = std::min(parameters.pageCount,
+                    std::max(stats.active, 2 * parameters.blockCapacity));
                 allocateGrid(GridStorage::Sparse, capacity);
                 ++sparseGrowths;
             }
@@ -344,14 +349,14 @@ void Simulation::advance(uint32_t steps, float dt) {
 }
 // Full particle readback is used by offline saves, benchmarks, and tests.
 std::vector<Particle> Simulation::readParticles() {
-    std::vector<Particle> result(parameters.dims.x);
+    std::vector<Particle> result(parameters.particleCount);
     context.readBuffer(particles, result.data(), result.size() * sizeof(Particle));
     return result;
 }
 std::vector<glm::vec4> Simulation::readGrid() {
     if (storage == GridStorage::Sparse)
         throw std::runtime_error("readGrid requires dense grid storage");
-    std::vector<glm::vec4> result(parameters.dims.w);
+    std::vector<glm::vec4> result(parameters.nodeCount);
     context.readBuffer(grid, result.data(), result.size() * sizeof(glm::vec4));
     return result;
 }
@@ -379,7 +384,7 @@ Simulation::Health Simulation::health() {
     context.command().bindDescriptorSets(vk::PipelineBindPoint::eCompute, *layout, 0, *set, {});
     context.command().pushConstants<Parameters>(*layout, vk::ShaderStageFlagBits::eCompute, 0,
                                                 parameters);
-    context.command().dispatch((parameters.dims.x + 127) / 128, 1, 1);
+    context.command().dispatch((parameters.particleCount + 127) / 128, 1, 1);
     mb.srcStageMask = vk::PipelineStageFlagBits2::eComputeShader;
     mb.srcAccessMask = vk::AccessFlagBits2::eShaderWrite;
     mb.dstStageMask = vk::PipelineStageFlagBits2::eHost;

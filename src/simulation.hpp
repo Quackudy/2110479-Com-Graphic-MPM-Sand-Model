@@ -2,6 +2,7 @@
 #include "simulation_config.hpp"
 #include "vulkan_context.hpp"
 #include <array>
+#include <span>
 
 class Simulation {
   public:
@@ -54,6 +55,8 @@ class Simulation {
     vk::raii::PipelineLayout layout = nullptr;
     std::vector<vk::raii::Pipeline> pipelines;
     vk::raii::QueryPool queries = nullptr;
-    void recordStage(Stage stage, uint32_t gridPass = 0);
+    struct Pass { Stage stage; GridPass grid = GridPass::AllGrids; };
+    void recordStage(Stage stage, GridPass gridPass = GridPass::AllGrids);
+    void accumulateGpuTimings(std::span<const Pass> passes, uint32_t batch);
     void barrier();
 };

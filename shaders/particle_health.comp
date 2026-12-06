@@ -9,7 +9,7 @@ void main() {
     uint p=gl_GlobalInvocationID.x, lane=gl_LocalInvocationID.x;
     uint flags=0, speed=0;
     // Flag non-finite values, positions outside the domain, and unsafe grid access.
-    if (p<params.dims.x) {
+    if (p<params.particleCount) {
         Particle v=particles[p];
         vec4 fields[12]=vec4[](v.position,v.velocity,v.f0,v.f1,v.f2,v.s0,v.s1,v.s2,
                               v.plastic,v.c0,v.c1,v.c2);
@@ -21,8 +21,8 @@ void main() {
         if (any(lessThan(v.position.xyz,vec3(0))) || any(greaterThan(v.position.xyz,vec3(1))))
             flags|=2u;
         if ((flags&3u)==0u) {
-            bool ck=params.dims.z==0;
-            vec3 x=v.position.xyz*float(params.dims.y);
+            bool ck=params.kernel==0;
+            vec3 x=v.position.xyz*float(params.gridResolution);
             ivec3 low=ivec3(floor(x-(ck ? .25 : .5)));
             ivec3 high=ivec3(floor(x+(ck ? .25 : -.5)))+(ck ? 1 : 2);
             if (!validNode(low) || !validNode(high)) flags|=4u;

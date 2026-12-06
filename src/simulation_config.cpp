@@ -80,11 +80,20 @@ float SimulationConfig::timestep() const {
 Parameters SimulationConfig::parameters(uint32_t count, float stepDt) const {
     const float volume = 1e-7f * 255951.0f / particlesPerModel;
     const uint32_t grids = kernel == "ck" ? 2 : 1;
-    return {{count, grid, kernel == "ck" ? 0u : 1u, grids * grid * grid * grid},
-            {stepDt, 1.0f / grid, volume * density, volume},
-            {young / (2 * (1 + poisson)), young * poisson / ((1 + poisson) * (1 - 2 * poisson)),
-             gravity, boundary * grid},
-            {std::sin(friction * std::numbers::pi_v<float> / 180), volume * density * 1e-8f, 0, 0}};
+    return {.particleCount = count,
+            .gridResolution = grid,
+            .kernel = kernel == "ck" ? 0u : 1u,
+            .nodeCount = grids * grid * grid * grid,
+            .dt = stepDt,
+            .dx = 1.0f / grid,
+            .particleMass = volume * density,
+            .particleVolume = volume,
+            .shearModulus = young / (2 * (1 + poisson)),
+            .lameLambda = young * poisson / ((1 + poisson) * (1 - 2 * poisson)),
+            .gravity = gravity,
+            .boundaryCells = boundary * grid,
+            .sinFrictionAngle = std::sin(friction * std::numbers::pi_v<float> / 180),
+            .massCutoff = volume * density * 1e-8f};
 }
 // Record the resolved run settings in reports and saved scene metadata.
 Json SimulationConfig::json() const {

@@ -46,8 +46,8 @@ Source paths below are relative to the Vulkan project root.
 \begin{longtable}{>{\raggedright\arraybackslash}p{.23\linewidth}>{\raggedright\arraybackslash}p{.20\linewidth}>{\raggedright\arraybackslash}p{.47\linewidth}}
 \toprule Meaning & Notation & Code \\\midrule\endhead
 Particle position/velocity & $\mat{x}_p,\mat{v}_p$ & \code{position.xyz}, \code{velocity.xyz} \\
-Grid spacing/timestep & $\Delta x,\Delta t$ & \code{params.step.y}, \code{params.step.x} \\
-Particle mass/volume & $m_p,V_p$ & \code{params.step.z}, \code{params.step.w} \\
+Grid spacing/timestep & $\Delta x,\Delta t$ & \code{params.dx}, \code{params.dt} \\
+Particle mass/volume & $m_p,V_p$ & \code{params.particleMass}, \code{params.particleVolume} \\
 Grid mass & $m_i$ & \code{nodes[i].w} \\
 Grid momentum/velocity & $m_i\mat{v}_i,\mat{v}_i$ & \code{nodes[i].xyz}; grid update changes momentum into velocity. \\
 Stored elastic deformation & $\mat{F}_p$ & \code{f0}, \code{f1}, \code{f2}: padded columns. \\

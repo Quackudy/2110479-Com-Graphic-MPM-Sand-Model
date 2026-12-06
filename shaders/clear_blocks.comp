@@ -5,8 +5,8 @@ layout(local_size_x=128) in;
 // Mark sparse pages unused before finding the blocks required by this step.
 void main() {
     // After an overflow, leave the counters intact so the CPU can retry the batch.
-    if (completedSteps != params.sparse.y) return;
+    if (completedSteps != params.batchStep) return;
     uint i = gridInvocation(gl_WorkGroupSize.x);
-    if (i < params.sparse.z) pages[i] = 0xffffffffu;
+    if (i < params.pageCount) pages[i] = 0xffffffffu;
     if (i == 0) activeBlocks = 0;
 }

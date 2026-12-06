@@ -1,8 +1,8 @@
 const float TWO_PI = 6.283185307179586;
 // Find the first neighboring node and the one-dimensional weights for each axis.
 void interpolation(vec3 position, uint grid, out ivec3 base, out mat3 weights) {
-    vec3 xp = position / params.step.y;
-    if (params.dims.z == 0) {
+    vec3 xp = position / params.dx;
+    if (params.kernel == 0) {
         float shift = grid == 0 ? -0.25 : 0.25;
         base = ivec3(floor(xp - shift));
         vec3 d = xp - (vec3(base) + shift);
@@ -21,13 +21,13 @@ float kernelWeight(ivec3 o, mat3 w) {
 
 // Offsets in cell units keep the moment inverse well scaled on fine grids.
 vec3 nodeOffset(vec3 position, ivec3 cell, uint grid) {
-    float shift = params.dims.z == 0 ? (grid == 0 ? -0.25 : 0.25) : 0.0;
-    return vec3(cell) + shift - position / params.step.y;
+    float shift = params.kernel == 0 ? (grid == 0 ? -0.25 : 0.25) : 0.0;
+    return vec3(cell) + shift - position / params.dx;
 }
 // Build the weighted offset moment that scales the stress contribution in P2G.
 mat3 inverseMoment(vec3 position) {
-    uint grids = params.dims.z == 0 ? 2 : 1;
-    int radius = params.dims.z == 0 ? 2 : 3;
+    uint grids = params.kernel == 0 ? 2 : 1;
+    int radius = params.kernel == 0 ? 2 : 3;
     mat3 D = mat3(0);
     for (uint g=0; g<grids; ++g) {
         ivec3 base; mat3 w;
@@ -40,5 +40,5 @@ mat3 inverseMoment(vec3 position) {
             D+=outerProduct(r,weight*r);
         }
     }
-    return inverse(D/float(grids))/(params.step.y*params.step.y);
+    return inverse(D/float(grids))/(params.dx*params.dx);
 }

@@ -6,7 +6,7 @@ layout(local_size_x=128) in;
 // Apply the sand plasticity rule and store the stress for the next P2G pass.
 void main() {
     uint p=gl_GlobalInvocationID.x;
-    if (p>=params.dims.x || poolOverflow()) return;
+    if (p>=params.particleCount || poolOverflow()) return;
     Particle particle=particles[p];
     mat3 F=deformation(particle), PF;
     sandMaterial(F,particle.plastic.x,PF);

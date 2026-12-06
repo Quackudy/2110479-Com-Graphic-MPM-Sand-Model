@@ -6,14 +6,14 @@ layout(local_size_x=128) in;
 // Reserve sparse slots for the nodes that particle transfers will touch.
 void main() {
     uint p = gl_GlobalInvocationID.x;
-    if (p >= params.dims.x || completedSteps != params.sparse.y) return;
+    if (p >= params.particleCount || completedSteps != params.batchStep) return;
     vec3 position = particles[p].position.xyz;
     for (uint g = 0; g < 2; ++g) {
         ivec3 base;
         mat3 unusedWeights;
         interpolation(position, g, base, unusedWeights);
         // Convert the bounds of this particle's transfer neighborhood to block coordinates.
-        ivec3 first = max(base, ivec3(0)), last = min(base+1, ivec3(int(params.dims.y)-1));
+        ivec3 first = max(base, ivec3(0)), last = min(base+1, ivec3(int(params.gridResolution)-1));
         if (any(greaterThan(first, last))) continue;
         first /= 4;
         last /= 4;
@@ -24,9 +24,9 @@ void main() {
                     // One invocation claims the block. Consumers run after the dispatch barrier.
                     if (atomicCompSwap(pages[key], 0xffffffffu, 0xfffffffeu) == 0xffffffffu) {
                         uint slot = atomicAdd(activeBlocks, 1u);
-                        if (slot < params.sparse.x) {
+                        if (slot < params.blockCapacity) {
                             atomicExchange(pages[key], slot);
-                            pages[params.sparse.z + slot] = key;
+                            pages[params.pageCount + slot] = key;
                         }
                     }
                 }

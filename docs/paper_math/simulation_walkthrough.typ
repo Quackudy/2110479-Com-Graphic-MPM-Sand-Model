@@ -110,15 +110,14 @@ gives the lower node's weight and `1-w` gives the upper one's weight.
 At the midpoint on an axis, both weights are 0.5.
 
 #excerpt("shaders/p2g.comp",
-  "mat3 contribution=params.step.z*affine(particle)",
-  last: "-params.step.x*params.step.w*inverseMoment(particle.position.xyz)*stress(particle);")
+  "mat3 contribution=params.particleMass*affine(particle)",
+  last: "-params.dt*params.particleVolume*inverseMoment(particle.position.xyz)*stress(particle);")
 
 #excerpt("shaders/p2g.comp",
   "float weight=kernelWeight(o,w);",
-  last: "vec3 momentum=weight*(params.step.z*particle.velocity.xyz+contribution*r);")
+  last: "vec3 momentum=weight*(params.particleMass*particle.velocity.xyz+contribution*r);")
 
-Here `params.step.z` is particle mass, `params.step.x` is `dt`,
-`params.step.w` is particle volume, and `r` points from the particle to the
+The offset `r` points from the particle to the
 node in simulation length units. A node receives a share of the particle's momentum.
 The $C$ term lets that momentum vary with the direction and distance to the
 node. The stress term adds the effect of the sand's internal forces.
@@ -154,7 +153,7 @@ influence on that particle. The shader averages the weighted velocity sums
 from the two grids.
 
 #excerpt("shaders/g2p.comp",
-  "vec3 u=nodes[nodeIndex(cell,pass == 0 ? g : 0)].xyz;",
+  "vec3 u=nodes[nodeIndex(cell,pass == AllGrids ? g : 0)].xyz;",
   last: "B+=outerProduct(u,weight*r);")
 
 The same velocities also tell us *how motion varies around the particle*.
@@ -167,7 +166,7 @@ each other, $C$ captures compression even if the particle's center barely moves.
   "float average=1.0/float(grids);",
   last: "particle.velocity.xyz=velocity;")
 
-In the code, `mat3(1)` is the identity matrix. The line updating `F` applies the
+In the code, `mat3(1)` is the identity matrix. The line computing `trialDeformation` applies the
 local motion over `dt` to the particle's previous elastic deformation. The
 result is the *trial* deformation, which the sand rule will correct.
 The position update then moves the particle by `dt` times its new velocity.
@@ -238,7 +237,7 @@ All layouts use the two logical CK grids. The difference is where their
 node data lives and when each grid is processed.
 
 #excerpt("src/simulation.cpp",
-  "// Grid pass 0 uses both grids, 1 uses grid A, and 2 uses grid B.",
+  "using enum GridPass;",
   last: "const bool isSparse = storage == GridStorage::Sparse;")
 
 == Separate dense regions
@@ -256,7 +255,7 @@ The second G2P combines those sums with grid B's contributions and computes
 `D` from the original particle position. It updates the particles once.
 
 #excerpt("shaders/g2p.comp",
-  "if (pass == 1) {",
+  "if (pass == GridAOnly) {",
   last: "}")
 
 == Sparse blocks

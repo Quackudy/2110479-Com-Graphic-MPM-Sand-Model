@@ -42,8 +42,8 @@ void sandMaterial(inout mat3 F, inout float logJp, out mat3 PF) {
         logJp+=sumE;
     } else {
         logJp=0;
-        float ys=0.816496580927726*2*params.sand.x/(3-params.sand.x);
-        float dg=normDev+(3*params.material.y+2*params.material.x)/(2*params.material.x)*traceE*ys;
+        float ys=0.816496580927726*2*params.sinFrictionAngle/(3-params.sinFrictionAngle);
+        float dg=normDev+(3*params.lameLambda+2*params.shearModulus)/(2*params.shearModulus)*traceE*ys;
         vec3 H=epsilon;
         if (dg>0) H-=dg/max(normDev,1e-20)*dev;
         newS=exp(H);
@@ -51,6 +51,6 @@ void sandMaterial(inout mat3 F, inout float logJp, out mat3 PF) {
     // Rebuild the corrected deformation and compute the stress product used by P2G.
     F=U*mat3(newS.x,0,0, 0,newS.y,0, 0,0,newS.z)*transpose(V);
     vec3 logs=log(newS);
-    vec3 pHat=(2*params.material.x*logs+params.material.y*(logs.x+logs.y+logs.z))/newS;
+    vec3 pHat=(2*params.shearModulus*logs+params.lameLambda*(logs.x+logs.y+logs.z))/newS;
     PF=U*mat3(pHat.x,0,0, 0,pHat.y,0, 0,0,pHat.z)*transpose(V)*transpose(F);
 }
