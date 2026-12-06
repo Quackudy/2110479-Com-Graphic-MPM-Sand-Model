@@ -6,6 +6,8 @@
 
 using Json = nlohmann::json;
 
+enum class GridStorage { Dual, Shared, Sparse };
+
 // Match Particle in mpm_common.glsl; mat3 columns are explicitly padded.
 struct alignas(16) Particle {
   glm::vec4 position{0}, velocity{0};
@@ -16,11 +18,21 @@ struct alignas(16) Particle {
 };
 static_assert(sizeof(Particle) == 192 && offsetof(Particle, plastic) == 128 &&
               offsetof(Particle, c0) == 144);
+enum class GridPass : uint32_t { AllGrids, GridAOnly, GridBOnly };
+
+// Match the scalar offsets of the GLSL push constant block in mpm_common.glsl.
 struct alignas(16) Parameters {
-  glm::uvec4 dims;
-  glm::vec4 step, material, sand;
+  uint32_t particleCount, gridResolution, kernel, nodeCount;
+  float dt, dx, particleMass, particleVolume;
+  float shearModulus, lameLambda, gravity, boundaryCells;
+  float sinFrictionAngle, massCutoff;
+  GridPass gridPass = GridPass::AllGrids;
+  uint32_t reserved = 0;
+  uint32_t blockCapacity = 0, batchStep = 0, pageCount = 0, blocksPerAxis = 0;
 };
-static_assert(sizeof(Parameters) == 64);
+static_assert(sizeof(Parameters) == 80 && offsetof(Parameters, dt) == 16 &&
+              offsetof(Parameters, shearModulus) == 32 && offsetof(Parameters, gridPass) == 56 &&
+              offsetof(Parameters, blockCapacity) == 64);
 
 struct SimulationConfig {
   uint32_t grid = 128, particlesPerModel = 32768, fps = 24;

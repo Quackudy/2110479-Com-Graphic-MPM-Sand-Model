@@ -7,6 +7,7 @@ layout(location=3) flat in uint floorFlag;
 layout(location=4) flat in float grainRadius;
 layout(location=5) flat in vec3 grainAxis;
 layout(location=0) out vec4 outColor;
+// Shade each grain as a sphere drawn on a quad, with depth at the sphere surface.
 void main() {
     vec3 lit=color;
     gl_FragDepth=gl_FragCoord.z;
@@ -29,6 +30,7 @@ void main() {
         float mineralDetail=sin(18.0*dot(worldNormal,grainAxis))*sin(23.0*dot(worldNormal,grainAxis.yzx));
         lit*=1.0+0.10*detail*mineralDetail;
     } else {
+        // Draw the reference grid on the floor.
         float lines=min(abs(fract((uv.x+1)*8)-0.5),abs(fract((uv.y+1)*8)-0.5));
         lit*=lines<0.015 ? 0.8 : 1.0;
     }

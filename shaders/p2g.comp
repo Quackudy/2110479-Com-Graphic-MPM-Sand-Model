@@ -4,27 +4,33 @@
 #include "mpm_common.glsl"
 #include "interpolation.glsl"
 layout(local_size_x=128) in;
+// Particle to grid. Each GPU thread transfers one particle's mass and momentum.
 void main() {
     uint p=gl_GlobalInvocationID.x;
-    if (p>=params.dims.x) return;
+    if (p>=params.particleCount || poolOverflow()) return;
     Particle particle=particles[p];
     // Match the author CUDA G2P2G force convention: D inverse multiplies stress on the left.
-    mat3 contribution=params.step.z*affine(particle)
-        -params.step.x*params.step.w*inverseMoment(particle.position.xyz)*stress(particle);
-    uint grids=params.dims.z == 0 ? 2 : 1;
-    int radius=params.dims.z == 0 ? 2 : 3;
-    for (uint g=0; g<grids; ++g) {
+    mat3 contribution=params.particleMass*affine(particle)
+        -params.dt*params.particleVolume*inverseMoment(particle.position.xyz)*stress(particle);
+    // Select both CK grids together or one staggered grid for the shared-buffer pass.
+    uint grids=params.kernel == 0 ? 2 : 1;
+    int radius=params.kernel == 0 ? 2 : 3;
+    uint pass = params.gridPass;
+    uint firstGrid = pass == GridBOnly ? 1u : 0u;
+    uint gridEnd = pass == GridAOnly ? 1u : grids;
+    for (uint g = firstGrid; g < gridEnd; ++g) {
         ivec3 base; mat3 w;
         interpolation(particle.position.xyz,g,base,w);
         for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
             ivec3 o=ivec3(x,y,z), cell=base+o;
             if (!validNode(cell)) continue;
             float weight=kernelWeight(o,w);
-            vec3 r=params.step.y*nodeOffset(particle.position.xyz,cell,g);
-            vec3 momentum=weight*(params.step.z*particle.velocity.xyz+contribution*r);
-            uint i=nodeIndex(cell,g);
+            vec3 r=params.dx*nodeOffset(particle.position.xyz,cell,g);
+            vec3 momentum=weight*(params.particleMass*particle.velocity.xyz+contribution*r);
+            // Particles can share a node, so add their contributions atomically.
+            uint i=nodeIndex(cell,pass == AllGrids ? g : 0);
             atomicAdd(nodes[i].x,momentum.x); atomicAdd(nodes[i].y,momentum.y); atomicAdd(nodes[i].z,momentum.z);
-            atomicAdd(nodes[i].w,weight*params.step.z);
+            atomicAdd(nodes[i].w,weight*params.particleMass);
         }
     }
 }

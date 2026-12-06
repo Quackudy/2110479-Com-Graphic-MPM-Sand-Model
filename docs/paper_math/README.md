@@ -1,16 +1,17 @@
 # Paper and mathematics
 
-Two documents, each available as PDF and LaTeX source:
+1. **Follow One CK-MPM Step** follows the solver from the C++ command through
+   each GPU pass. It includes source excerpts, line numbers, and the three
+   grid storage layouts. [PDF](simulation_walkthrough.pdf) · [Typst](simulation_walkthrough.typ)
+2. **Paper-to-Code Map** connects paper sections and equations to the
+   current shader and C++ functions. [PDF](paper_code_map.pdf) · [LaTeX](paper_code_map.tex)
+3. **Mathematical Foundations and Derivations** starts with derivatives and
+   Jacobians, then builds up to Nanson's formula, stress, weak forms, MPM,
+   CK weights, affine transfers, MLS, and sand plasticity. [PDF](math_foundations.pdf) · [LaTeX](math_foundations.tex)
 
-1. **Mathematical Foundations and Derivations** ([PDF](math_foundations.pdf), [LaTeX](math_foundations.tex)): the learning
-   route from derivatives and Jacobians through Nanson's formula, stress,
-   weak forms, MPM, CK weights, affine transfers, MLS and sand plasticity.
-2. **Paper-to-Code Map** ([PDF](paper_code_map.pdf), [LaTeX](paper_code_map.tex)): connects paper sections and equations
-   to the current shader/C++ functions and identifies implementation differences.
-
-Start with the foundations if an equation feels unfamiliar. Each section lists
-its prerequisites and includes a derivation or worked check. The opening map
-shows dependencies; the final trace connects the foundations to one timestep.
+Start with the walkthrough to follow the simulation. Use the foundations if
+an equation feels unfamiliar. Each section lists its prerequisites and
+includes a derivation or worked check.
 Numbered equations in the learning guide are local to that document. References
 such as “paper Eq. (2)” explicitly refer to the CK-MPM paper.
 
@@ -20,6 +21,13 @@ matrix ordering and printed paper Eq. (17) are not assumed equivalent to the
 current author-derived shader expressions.
 
 ## Build
+
+From the project root, build the walkthrough with Typst. The build reads
+excerpts and line numbers from the source tree.
+
+```sh
+typst compile --root . docs/paper_math/simulation_walkthrough.typ
+```
 
 With a LaTeX distribution providing `pdflatex`, `amsmath`, `amssymb`, `geometry`,
 `booktabs`, `longtable` and `hyperref`:

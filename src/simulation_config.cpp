@@ -5,6 +5,7 @@
 #include <numbers>
 #include <stdexcept>
 
+// Read user settings and resolve the asset folder relative to the settings file.
 SimulationConfig SimulationConfig::load(const std::filesystem::path &path, bool manualLiveDt) {
     std::ifstream input(path);
     if (!input)
@@ -49,6 +50,7 @@ SimulationConfig SimulationConfig::load(const std::filesystem::path &path, bool 
     c.validate(manualLiveDt);
     return c;
 }
+// Check physical settings and allowed ranges before creating GPU resources.
 void SimulationConfig::validate(bool manualLiveDt) const {
     auto finite = [](double v) { return std::isfinite(v); };
     if (particlesPerModel < 1 || particlesPerModel > 255951)
@@ -67,21 +69,33 @@ void SimulationConfig::validate(bool manualLiveDt) const {
                  std::sqrt(young * (1 - poisson) / ((1 + poisson) * (1 - 2 * poisson) * density)))
         throw std::runtime_error("dt exceeds the configured sound-speed CFL limit");
 }
+// Use the configured step size or derive one from the speed of sound in the material.
 float SimulationConfig::timestep() const {
     return dt > 0 ? dt
                   : cfl / grid /
                         std::sqrt(young * (1 - poisson) /
                                   ((1 + poisson) * (1 - 2 * poisson) * density));
 }
+// Pack the scalar settings and grid dimensions used by the compute shaders.
 Parameters SimulationConfig::parameters(uint32_t count, float stepDt) const {
     const float volume = 1e-7f * 255951.0f / particlesPerModel;
     const uint32_t grids = kernel == "ck" ? 2 : 1;
-    return {{count, grid, kernel == "ck" ? 0u : 1u, grids * grid * grid * grid},
-            {stepDt, 1.0f / grid, volume * density, volume},
-            {young / (2 * (1 + poisson)), young * poisson / ((1 + poisson) * (1 - 2 * poisson)),
-             gravity, boundary * grid},
-            {std::sin(friction * std::numbers::pi_v<float> / 180), volume * density * 1e-8f, 0, 0}};
+    return {.particleCount = count,
+            .gridResolution = grid,
+            .kernel = kernel == "ck" ? 0u : 1u,
+            .nodeCount = grids * grid * grid * grid,
+            .dt = stepDt,
+            .dx = 1.0f / grid,
+            .particleMass = volume * density,
+            .particleVolume = volume,
+            .shearModulus = young / (2 * (1 + poisson)),
+            .lameLambda = young * poisson / ((1 + poisson) * (1 - 2 * poisson)),
+            .gravity = gravity,
+            .boundaryCells = boundary * grid,
+            .sinFrictionAngle = std::sin(friction * std::numbers::pi_v<float> / 180),
+            .massCutoff = volume * density * 1e-8f};
 }
+// Record the resolved run settings in reports and saved scene metadata.
 Json SimulationConfig::json() const {
     return {{"grid", grid},
             {"particles_per_model", particlesPerModel},
@@ -99,6 +113,7 @@ Json SimulationConfig::json() const {
             {"boundary", boundary},
             {"assets", assets.string()}};
 }
+// Sample the author's pair of armadillos and give them opposing initial velocities.
 std::vector<Particle> SimulationConfig::loadParticles() const {
     std::vector<Particle> result;
     result.reserve(2 * particlesPerModel);

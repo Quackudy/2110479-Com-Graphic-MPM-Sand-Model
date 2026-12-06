@@ -17,6 +17,7 @@
 extern char **environ;
 #endif
 
+// Wrap operating system calls used for paths, processes, timestamps, and file locks.
 namespace platform {
 #ifdef _WIN32
 

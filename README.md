@@ -5,8 +5,38 @@ rendering. Both live simulation and offline calculation use affine transfer
 following the author's CUDA G2P2G implementation, with Drucker–Prager /
 StVK-Hencky sand material.
 
-See [docs/paper_math](docs/paper_math/README.md) for the paper-to-code map and
-the mathematics learning guide, including derivations and prerequisite maps.
+Start with the [simulation walkthrough](docs/paper_math/simulation_walkthrough.pdf)
+to follow one physics step through the C++ and shaders. The
+[paper and mathematics guides](docs/paper_math/README.md) cover the equations
+and their derivations.
+
+## Read the code
+
+Start at [src/main.cpp](src/main.cpp). It parses the arguments and calls one
+command. Each command has its own file in `src/commands/`.
+
+| If you want to understand… | Start here |
+|---|---|
+| How the three storage layouts are measured | [grid_benchmark.cpp](src/commands/grid_benchmark.cpp) |
+| What happens in one live frame | [live.cpp](src/commands/live.cpp) |
+| How an offline simulation saves a scene | [calculate.cpp](src/commands/calculate.cpp) |
+| How the saved scene is played | [play.cpp](src/commands/play.cpp) |
+| How the tests get data out of the GPU | [reference.cpp](src/commands/reference.cpp) |
+
+For the research project, start with `benchmarkGrids()`. It loads the scene
+once, then gives each layout its own solver with the same initial particles.
+The loop calls `simulation.advance(steps, dt)` to move the particles, then
+checks their health. [Simulation::advance](src/simulation.cpp) selects the
+pass schedule and dispatches the shaders in `shaders/`.
+
+Follow the shaders in this order: [P2G](shaders/p2g.comp) writes particle
+mass and momentum to the grid, [grid update](shaders/grid_update.comp)
+computes node velocities, and [G2P](shaders/g2p.comp) writes the updated
+particle state. [Material update](shaders/material_update.comp) computes the
+sand stress used by the next step. Sparse mode first
+[marks the blocks](shaders/activate_blocks.comp) these transfers will need.
+Live runs use [the renderer](src/renderer.cpp) after the physics update.
+Playback reads positions from [the scene cache](src/scene_cache.cpp).
 
 ## Requirements
 
@@ -15,13 +45,19 @@ the mathematics learning guide, including derivations and prerequisite maps.
   found (Arch: `pacman -S glfw glm nlohmann-json`); otherwise it downloads
   pinned versions (GLFW 3.4, GLM 1.0.1, nlohmann/json 3.11.3) at configure
   time, which needs network access and Git.
-- GPU supporting Vulkan buffer float32 atomic addition and GPU timestamps.
+- GPU supporting Vulkan buffer float32 atomic addition, GPU timestamps, and at
+  least five storage buffer bindings per compute stage.
 - Python 3 with NumPy for numerical checks.
 - A desktop display for interactive viewing; Khronos validation layers for
   the validation checks.
 - Git and Git LFS. The author's CK-MPM repo is a submodule in
   `third_party/CK-MPM`; `run.py` fetches it and only the two sand-armadillo
   particle files it needs.
+
+If you use clangd, configure the project once with `./run.py --help` or
+`cmake -S . -B build`. With Ninja or Makefiles, CMake writes
+`build/compile_commands.json`, which gives clangd the build's include paths
+and flags. Restart clangd if it still shows errors from before configuration.
 
 ## Windows (experimental, not yet tested)
 
@@ -43,10 +79,13 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 
 ```sh
 ./run.py live                    # Simulate and view using live.json
-./run.py calculate               # Calculate sand.json and save the scene
+./run.py calculate               # Calculate sand.json, reusing one CK grid buffer
+./run.py calculate --separate-grid-buffers   # Keep one dense buffer per CK grid
+./run.py calculate --sparse-grid-buffers     # Keep only active blocks of both grids
 ./run.py calculate my.json       # Calculate a custom configuration
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
+./run.py benchmark-grids         # Compare CK grid modes headlessly
 ```
 
 To calculate and immediately replay:
@@ -63,12 +102,42 @@ For a bounded viewing run, use `./run.py live --frames 180` or
 | Key | Action |
 |---|---|
 | Tab | Toggle mouse look |
+| Click the buffer label / G | Switch CK buffer storage while live |
 | WASD | Move camera |
 | Q / E | Move down / up |
 | Space | Pause / resume |
 | R / Home | Reset live physics or restart saved playback |
 | Left / Right | Seek saved playback by half a second |
 | Esc | Close |
+
+## CK grid memory and timing
+
+All three storage modes process two staggered CK grids per physics step.
+**Shared buffer** is the default for live and offline simulation. It processes
+grid A, saves its contributions, then clears and reuses the same buffer for
+grid B. **Separate buffers** keeps one dense buffer per grid. **Sparse blocks**
+keeps the active blocks of both grids in one pool and grows the pool if the
+sand reaches more blocks.
+
+In live mode, click the buffer label in the top left or press **G** to cycle
+through Shared buffer → Separate buffers → Sparse blocks. Press **Tab** to
+release the cursor for clicking. Use `./run.py live --sparse-grid-buffers`
+to start with sparse storage. Switching keeps the current
+particle state and simulation time. The quadratic kernel uses one grid and has
+no switch.
+
+Pass `--separate-grid-buffers` or `--sparse-grid-buffers` to `calculate` to
+select a different layout offline. All modes use the same saved scene format.
+Calculation logs
+include solver buffer bytes, GPU and wall time per substep and physics frame,
+and wall time including snapshot work. Live logs break down timing by storage
+mode and record the temporary memory peak while switching buffers.
+
+Run `./run.py benchmark-grids my.json` to compare the modes without rendering
+or replacing the saved scene. It uses the same initial state, timestep, and
+step count in all three modes, writes `output/grid_reuse_benchmark.json`, and
+compares final particle states. See the [grid reuse report](docs/grid_reuse_report.md)
+for measurements and test settings, including the sparse layout.
 
 ## Live configuration
 

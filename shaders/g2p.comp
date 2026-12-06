@@ -3,34 +3,55 @@
 #include "mpm_common.glsl"
 #include "interpolation.glsl"
 layout(local_size_x=128) in;
+// Store the first grid's velocity sums across the shared-buffer clear.
+struct PartialTransfer { vec4 velocity; mat3 B; };
+layout(std430, set=0, binding=3) buffer PartialTransfers { PartialTransfer partial[]; };
+// Grid to particle. Gather updated node velocities to update each particle.
 void main() {
     uint p=gl_GlobalInvocationID.x;
-    if (p>=params.dims.x) return;
+    if (p>=params.particleCount || poolOverflow()) return;
     Particle particle=particles[p];
-    uint grids=params.dims.z == 0 ? 2 : 1;
-    int radius=params.dims.z == 0 ? 2 : 3;
+    uint grids=params.kernel == 0 ? 2 : 1;
+    int radius=params.kernel == 0 ? 2 : 3;
     vec3 velocity=vec3(0); mat3 B=mat3(0), D=mat3(0);
-    for (uint g=0;g<grids;++g) {
+    uint pass = params.gridPass;
+    if (pass == GridBOnly) {
+        velocity = partial[p].velocity.xyz;
+        B = partial[p].B;
+    }
+    // Accumulate weighted velocity and the moments used to fit an affine velocity field.
+    for (uint g=0;g<(pass == GridAOnly ? 1 : grids);++g) {
         ivec3 base; mat3 w;
         interpolation(particle.position.xyz,g,base,w);
         for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
             ivec3 o=ivec3(x,y,z), cell=base+o;
             if (!validNode(cell)) continue;
             float weight=kernelWeight(o,w);
-            vec3 u=nodes[nodeIndex(cell,g)].xyz;
-            velocity+=weight*u;
             vec3 r=nodeOffset(particle.position.xyz,cell,g);
+            if (pass != GridAOnly) D+=outerProduct(r,weight*r);
+            // Grid A's moment depends only on x. Its velocity sums were saved before clearing.
+            if (pass == GridBOnly && g == 0) continue;
+            vec3 u=nodes[nodeIndex(cell,pass == AllGrids ? g : 0)].xyz;
+            velocity+=weight*u;
             B+=outerProduct(u,weight*r);
-            D+=outerProduct(r,weight*r);
         }
     }
+    if (pass == GridAOnly) {
+        partial[p] = PartialTransfer(vec4(velocity,0), B);
+        return;
+    }
+    // Once both CK grids have contributed, update velocity, deformation, and position.
     float average=1.0/float(grids);
     velocity*=average;
-    mat3 C=B*inverse(D)/params.step.y;
-    mat3 F=(mat3(1)+params.step.x*C)*deformation(particle);
-    particle.position.xyz+=params.step.x*velocity;
+    mat3 affineVelocity = B * inverse(D) / params.dx; // C in the paper
+    mat3 trialDeformation = (mat3(1) + params.dt * affineVelocity) * deformation(particle); // trial F
+    particle.position.xyz += params.dt * velocity;
     particle.velocity.xyz=velocity;
-    particle.f0=vec4(F[0],0); particle.f1=vec4(F[1],0); particle.f2=vec4(F[2],0);
-    particle.c0=vec4(C[0],0); particle.c1=vec4(C[1],0); particle.c2=vec4(C[2],0);
+    particle.f0 = vec4(trialDeformation[0], 0);
+    particle.f1 = vec4(trialDeformation[1], 0);
+    particle.f2 = vec4(trialDeformation[2], 0);
+    particle.c0 = vec4(affineVelocity[0], 0);
+    particle.c1 = vec4(affineVelocity[1], 0);
+    particle.c2 = vec4(affineVelocity[2], 0);
     particles[p]=particle;
 }

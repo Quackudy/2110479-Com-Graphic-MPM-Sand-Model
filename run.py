@@ -63,6 +63,7 @@ def setup_assets() -> None:
     run(["git", "lfs", "pull", "--include=" + ",".join(ASSETS)], cwd=AUTHOR)
 
 
+# Configure and build the app before forwarding any command.
 def build() -> None:
     run(["cmake", "-S", ".", "-B", "build", f"-DCMAKE_BUILD_TYPE={CONFIG}"])
     jobs = str(os.cpu_count() or 1)
@@ -73,6 +74,7 @@ def main(args: list[str]) -> int:
     check_prerequisites()
     setup_assets()
     build()
+    # Send the test command to CTest and all other commands to the app.
     if args[:1] == ["test"]:
         # Extra arguments go to ctest, e.g. `./run.py test -LE gpu` for CPU-only checks.
         run(["ctest", "--test-dir", "build", "-C", CONFIG, "--output-on-failure", *args[1:]])

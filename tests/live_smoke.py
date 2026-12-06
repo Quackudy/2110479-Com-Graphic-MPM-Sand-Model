@@ -24,6 +24,12 @@ assert report['transfer'] == 'affine'
 assert report['status'] == 'live_complete' and report['rendered_frames'] == 180
 assert report['scene_cache_bytes_written'] == 0 and report['validation_messages'] == 0
 assert report['all_checked_state_finite']
+initial_mode = 'reuse' if report['settings']['kernel'] == 'ck' else 'quadratic'
+assert report['initial_grid_mode'] == initial_mode
+initial_memory = report['grid_mode_buffer_bytes'][initial_mode]
+assert initial_memory['grid'] >= 16 * report['settings']['grid']**3
+assert initial_memory['total'] == report['physics_buffer_bytes']
+assert report['grid_mode_timing'][initial_mode]['mean_substep_gpu_ms'] > 0
 assert report['rendering'] == 'particle_spheres'
 assert report['raster_frames'] == 180
 assert report['gpu_resident_particles']

@@ -46,8 +46,8 @@ Source paths below are relative to the Vulkan project root.
 \begin{longtable}{>{\raggedright\arraybackslash}p{.23\linewidth}>{\raggedright\arraybackslash}p{.20\linewidth}>{\raggedright\arraybackslash}p{.47\linewidth}}
 \toprule Meaning & Notation & Code \\\midrule\endhead
 Particle position/velocity & $\mat{x}_p,\mat{v}_p$ & \code{position.xyz}, \code{velocity.xyz} \\
-Grid spacing/timestep & $\Delta x,\Delta t$ & \code{params.step.y}, \code{params.step.x} \\
-Particle mass/volume & $m_p,V_p$ & \code{params.step.z}, \code{params.step.w} \\
+Grid spacing/timestep & $\Delta x,\Delta t$ & \code{params.dx}, \code{params.dt} \\
+Particle mass/volume & $m_p,V_p$ & \code{params.particleMass}, \code{params.particleVolume} \\
 Grid mass & $m_i$ & \code{nodes[i].w} \\
 Grid momentum/velocity & $m_i\mat{v}_i,\mat{v}_i$ & \code{nodes[i].xyz}; grid update changes momentum into velocity. \\
 Stored elastic deformation & $\mat{F}_p$ & \code{f0}, \code{f1}, \code{f2}: padded columns. \\
@@ -196,6 +196,6 @@ These checks do not reproduce the full paper experiments.
 \src{shaders/particle_health.comp}, \code{Simulation::health()} & GPU finite-state, domain/stencil and maximum-speed reduction. \\
 \src{src/renderer.cpp}, \src{shaders/particle.vert}, \src{shaders/particle.frag} & Particle spheres, camera rendering and direct reads of live GPU particle state. \\
 \src{src/vulkan_context.cpp} & Vulkan memory, command submission, presentation and validation. \\
-\src{src/scene_cache.cpp}, \code{calculate()}/\code{play()} in \src{src/main.cpp} & Save sampled particle positions and replay them. \\\bottomrule
+\src{src/commands/calculate.cpp}, \src{src/commands/play.cpp}, \src{src/scene_cache.cpp} & Save sampled particle positions and replay them. \\\bottomrule
 \end{longtable}
 \end{document}

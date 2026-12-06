@@ -9,6 +9,7 @@
 #include <iostream>
 #include <vector>
 
+// Run the author's material calculation for each input particle.
 __global__ void evaluate(float *values, unsigned count, float mu, float lambda) {
     unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count)
@@ -32,6 +33,7 @@ void check(cudaError_t status) {
     if (status != cudaSuccess)
         throw std::runtime_error(cudaGetErrorString(status));
 }
+// Load the fixture, run the GPU reference, and write the result for Python.
 int main(int argc, char **argv) {
     try {
         if (argc != 5)

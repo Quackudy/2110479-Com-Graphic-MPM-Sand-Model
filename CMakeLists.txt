@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
 project(ck_mpm_vulkan_starter LANGUAGES CXX)
 
+# Export the real include paths and flags for clangd.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # One flat output directory for every generator: shaders (.spv) are loaded from
 # next to the executable, and the generator expression stops multi-config
 # generators (Visual Studio) from appending Debug/ or Release/.
@@ -24,7 +27,8 @@ find_program(GLSLC glslc REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(EVALUATION_PYTHON ${Python3_EXECUTABLE})
 
-set(SHADER_NAMES particle.vert particle.frag clear_grid.comp p2g.comp grid_update.comp g2p.comp material_update.comp particle_health.comp)
+# Compile the compute and draw shaders into SPIR-V files beside the executable.
+set(SHADER_NAMES particle.vert particle.frag clear_grid.comp p2g.comp grid_update.comp g2p.comp material_update.comp particle_health.comp clear_blocks.comp activate_blocks.comp)
 foreach(NAME IN LISTS SHADER_NAMES)
   add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.spv
@@ -35,8 +39,20 @@ foreach(NAME IN LISTS SHADER_NAMES)
   list(APPEND SHADERS ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.spv)
 endforeach()
 
-add_executable(ck_mpm_starter src/main.cpp src/renderer.cpp src/vulkan_context.cpp src/scene.cpp
-  src/simulation_config.cpp src/simulation.cpp src/scene_cache.cpp src/platform.cpp ${SHADERS})
+# Build the command entry point, simulation, and viewer together.
+add_executable(ck_mpm_starter
+  src/main.cpp
+  src/commands/calculate.cpp
+  src/commands/common.cpp
+  src/commands/grid_benchmark.cpp
+  src/commands/live.cpp
+  src/commands/play.cpp
+  src/commands/reference.cpp
+  src/commands/viewer_controls.cpp
+  src/platform.cpp src/renderer.cpp src/scene.cpp src/scene_cache.cpp
+  src/simulation.cpp src/simulation_config.cpp src/vulkan_context.cpp
+  ${SHADERS})
+target_include_directories(ck_mpm_starter PRIVATE src)
 target_link_libraries(ck_mpm_starter PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(ck_mpm_starter PRIVATE
   PROJECT_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -49,6 +65,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(ck_mpm_starter PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
 endif()
 
+# Register checks for configuration, numerical results, and rendering.
 include(CTest)
 if(BUILD_TESTING)
   add_executable(scene_test tests/scene_test.cpp src/scene.cpp)
