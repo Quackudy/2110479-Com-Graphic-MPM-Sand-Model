@@ -134,10 +134,11 @@ and wall time including snapshot work. Live logs break down timing by storage
 mode and record the temporary memory peak while switching buffers.
 
 Run `./run.py benchmark-grids my.json` to compare the modes without rendering
-or replacing the saved scene. It uses the same initial state, timestep, and
-step count in all three modes, writes `output/grid_reuse_benchmark.json`, and
-compares final particle states. See the [grid reuse report](docs/grid_reuse_report.md)
-for measurements and test settings, including the sparse layout.
+or replacing the saved scene. It runs the same initial state, timestep and
+step count in all three modes with Vulkan validation off, and writes solver
+memory plus median GPU and wall time per step over three trials to
+`output/grid_benchmark/my.json`. The settings used in the
+[grid storage benchmark](docs/grid_reuse_report.md) are in `benchmarks/`.
 
 ## Live configuration
 

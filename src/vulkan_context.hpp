@@ -17,7 +17,8 @@ struct Buffer {
 // The application's GLFW window must outlive this context.
 class VulkanContext {
   public:
-    explicit VulkanContext(GLFWwindow *window = nullptr, bool compute = false, bool uncapped = false);
+    explicit VulkanContext(GLFWwindow *window = nullptr, bool compute = false, bool uncapped = false,
+                           bool requestValidation = true);
     ~VulkanContext();
     VulkanContext(const VulkanContext &) = delete;
     VulkanContext &operator=(const VulkanContext &) = delete;
@@ -52,6 +53,7 @@ class VulkanContext {
     GLFWwindow *window;
     bool compute;
     bool uncapped;
+    bool requestValidation;
     vk::raii::Context context;
     vk::raii::Instance instance = nullptr;
     vk::raii::DebugUtilsMessengerEXT messenger = nullptr;

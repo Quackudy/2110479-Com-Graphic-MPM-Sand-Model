@@ -46,8 +46,9 @@ bool containsName(const std::vector<Properties> &properties, const char *name) {
 } // namespace
 
 // Bring up a Vulkan device with a swapchain only when a window is present.
-VulkanContext::VulkanContext(GLFWwindow *window, bool compute, bool uncapped)
-    : window(window), compute(compute || !window), uncapped(uncapped) {
+VulkanContext::VulkanContext(GLFWwindow *window, bool compute, bool uncapped, bool requestValidation)
+    : window(window), compute(compute || !window), uncapped(uncapped),
+      requestValidation(requestValidation) {
     createInstance();
     setupDebugMessenger();
     if (window)
@@ -59,8 +60,8 @@ VulkanContext::VulkanContext(GLFWwindow *window, bool compute, bool uncapped)
     if (window)
         createSwapchainResources();
     std::cout << "GPU: " << gpu.getProperties().deviceName.data()
-              << " | validation: " << (validation ? "on" : "unavailable")
-              << " | sync validation: " << (syncValidation ? "on" : "unavailable")
+              << " | validation: " << (validation ? "on" : requestValidation ? "unavailable" : "off")
+              << " | sync validation: " << (syncValidation ? "on" : requestValidation ? "unavailable" : "off")
               << " | MSAA: " << static_cast<uint32_t>(samples_) << "x\n";
 }
 
@@ -82,14 +83,14 @@ void VulkanContext::createInstance() {
         throw std::runtime_error("GLFW has no Vulkan surface extensions");
     const auto layers = context.enumerateInstanceLayerProperties();
     const auto availableExtensions = context.enumerateInstanceExtensionProperties();
-    validation = containsName(layers, "VK_LAYER_KHRONOS_validation") &&
+    validation = requestValidation && containsName(layers, "VK_LAYER_KHRONOS_validation") &&
                  containsName(availableExtensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     syncValidation = validation && (containsName(availableExtensions,
                                                  VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME) ||
                                     containsName(context.enumerateInstanceExtensionProperties(
                                                      std::string("VK_LAYER_KHRONOS_validation")),
                                                  VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME));
-    if (!validation)
+    if (requestValidation && !validation)
         std::cerr
             << "Validation layer unavailable; install Vulkan validation layers for development.\n";
     std::vector<const char *> extensions;

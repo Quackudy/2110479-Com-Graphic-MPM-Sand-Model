@@ -220,14 +220,12 @@ values they will need.
    states back to save frames. `src/commands/play.cpp` displays those saved
    frames.],
   [`benchmark-grids`],
-  [`src/commands/grid_benchmark.cpp` times physics and the health check
-   separately. It reads back full particle states after timing to compare
-   layouts.],
+  [`src/commands/grid_benchmark.cpp` times physics only, with Vulkan
+   validation off, and checks GPU health once after each timed trial.],
 )
 
 Per-pass GPU timing is recorded inside `Simulation::advance`. A live frame's
-total time also includes work such as input and drawing, and the timed
-headless frame in the benchmark also includes the health check.
+total time also includes work such as input and drawing.
 
 #pagebreak()
 
