@@ -25,9 +25,11 @@ command. Each command has its own file in `src/commands/`.
 
 For the research project, start with `benchmarkGrids()`. It loads the scene
 once, then gives each layout its own solver with the same initial particles.
-The loop calls `simulation.advance(steps, dt)` to move the particles, then
-checks their health. [Simulation::advance](src/simulation.cpp) selects the
-pass schedule and dispatches the shaders in `shaders/`.
+After a short warmup, it resets the particles and runs three timed trials.
+Each trial calls `simulation.advance(steps, dt)` and checks particle health
+once at the end, outside the timed region.
+[Simulation::advance](src/simulation.cpp) selects the pass schedule and
+dispatches the shaders in `shaders/`.
 
 Follow the shaders in this order: [P2G](shaders/p2g.comp) writes particle
 mass and momentum to the grid, [grid update](shaders/grid_update.comp)
