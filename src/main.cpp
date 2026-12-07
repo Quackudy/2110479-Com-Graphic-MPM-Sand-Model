@@ -71,6 +71,7 @@ int main(int argc, char **argv) {
                    "  ./run.py live [--frames N] [--separate-grid-buffers | --sparse-grid-buffers]   Run and draw live physics\n"
                    "  ./run.py play [--frames N]           Play saved affine particles\n"
                    "  ./run.py benchmark-grids [settings.json]  Compare CK grid memory and time per step\n"
+                   "  ./run.py report-grids [json...]      Build an HTML report from benchmark results (run.py only)\n"
                    "  ./run.py evaluate                    Run numerical reference checks\n"
                    "  ./run.py test                        Build and run the ctest suite (run.py only)\n";
         else

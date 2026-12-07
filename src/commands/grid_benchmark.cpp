@@ -33,7 +33,7 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
     const float dt = config.timestep();
     VulkanContext context(nullptr, true, false, false);
     Json report{{"settings", config.json()}, {"gpu", context.properties().deviceName.data()},
-                {"particles", initial.size()}, {"frames", frames},
+                {"particles", initial.size()}, {"frames", frames}, {"dt_seconds", dt},
                 {"steps_per_trial", frames * config.stepsPerFrame}, {"trials", trials}};
     // Create and measure one layout at a time so their allocations do not overlap.
     for (auto storage : {GridStorage::Dual, GridStorage::Shared, GridStorage::Sparse}) {
@@ -77,8 +77,9 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
         }
         const auto memory = simulation.bufferMemory();
         auto &mode = report["modes"][modeName(storage)];
-        mode["memory_bytes"] = {{"total", memory["total"]}, {"grid", memory["grid"]},
-                                {"partial_transfer", memory["partial_transfer"]}};
+        mode["memory_bytes"] = {{"total", memory["total"]}, {"particles", memory["particles"]},
+                                {"grid", memory["grid"]}, {"partial_transfer", memory["partial_transfer"]},
+                                {"sparse_index", memory["sparse_index"]}};
         mode["gpu_ms_per_step"]["total"] = median(gpuTotal);
         for (size_t i = 0; i < stages; ++i)
             mode["gpu_ms_per_step"][Simulation::stageNames[i]] = median(gpuStage[i]);

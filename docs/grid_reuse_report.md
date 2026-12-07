@@ -20,18 +20,18 @@ trials.
 
 | Grid | Layout | Total MiB | Grid MiB | Partial transfer MiB | GPU ms/step | Wall ms/step |
 |---|---|---:|---:|---:|---:|---:|
-| 64³ | Separate | 101.73 | 8.00 | 0.00 | 4.29 | 4.30 |
-| 64³ | Shared | 128.98 | 4.00 | 31.24 | 5.82 | 5.84 |
-| 64³ | Sparse | 97.68 | 3.91 | 0.00 | 5.71 | 5.72 |
-| 128³ | Separate | 157.73 | 64.00 | 0.00 | 4.08 | 4.09 |
-| 128³ | Shared | 156.98 | 32.00 | 31.24 | 4.94 | 4.96 |
+| 64³ | Separate | 101.73 | 8.00 | 0.00 | 4.28 | 4.29 |
+| 64³ | Shared | 128.98 | 4.00 | 31.24 | 5.53 | 5.54 |
+| 64³ | Sparse | 97.68 | 3.91 | 0.00 | 5.71 | 5.73 |
+| 128³ | Separate | 157.73 | 64.00 | 0.00 | 4.09 | 4.10 |
+| 128³ | Shared | 156.98 | 32.00 | 31.24 | 4.95 | 4.96 |
 | 128³ | Sparse | 97.90 | 3.91 | 0.00 | 4.40 | 4.42 |
 | 256³ | Separate | 605.73 | 512.00 | 0.00 | 8.40 | 8.41 |
-| 256³ | Shared | 380.98 | 256.00 | 31.24 | 9.12 | 9.13 |
-| 256³ | Sparse | 103.58 | 7.81 | 0.00 | 4.01 | 4.02 |
+| 256³ | Shared | 380.98 | 256.00 | 31.24 | 9.11 | 9.12 |
+| 256³ | Sparse | 103.58 | 7.81 | 0.00 | 4.00 | 4.01 |
 
-Differences of about 3% or less are within the measurement error (see below).
-At 64³, Shared and Sparse are not distinguishable.
+Differences under 5% are within the measurement error (see below). At 64³,
+Shared and Sparse are not distinguishable.
 
 ## GPU time per stage at 256³ (ms/step)
 
@@ -40,10 +40,10 @@ At 64³, Shared and Sparse are not distinguishable.
 | Clear block lookup | — | — | 0.008 |
 | Activate blocks | — | — | 0.187 |
 | Clear grid | 1.670 | 1.671 | 0.014 |
-| Particle to grid | 1.846 | 2.016 | 2.248 |
-| Grid update | 3.396 | 3.393 | 0.032 |
-| Grid to particle | 0.830 | 1.352 | 0.827 |
-| Material update | 0.661 | 0.684 | 0.691 |
+| Particle to grid | 1.843 | 2.013 | 2.244 |
+| Grid update | 3.397 | 3.393 | 0.032 |
+| Grid to particle | 0.829 | 1.351 | 0.825 |
+| Material update | 0.661 | 0.684 | 0.690 |
 
 Shared-buffer stages sum the grid A and grid B passes.
 
@@ -100,9 +100,11 @@ A separate one-off run (not part of the repo) simulated 0.5 s (31,250 steps) at
   benchmark. We did not find the cause.
 
 Five repeats of an earlier 96-step benchmark at 128³ varied by about 1%.
-1,250 steps per trial keeps the time to about 3 minutes for all three grids,
-and 3 trials give a median that ignores one outlier. Running longer would not
-reduce the measurement error below the 2–5% offset above.
+Two full runs of the current settings agreed within 1% everywhere except
+Shared at 64³, which read 5.82 and 5.53 ms. 1,250 steps per trial keeps the
+time to about 3 minutes for all three grids, and 3 trials give a median that
+ignores one outlier. Running longer would not reduce the measurement error
+below the 2–5% offset above.
 
 ## Reproducing
 

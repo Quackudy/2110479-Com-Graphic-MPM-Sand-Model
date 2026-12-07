@@ -86,6 +86,7 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
 ./run.py benchmark-grids         # Compare CK grid modes headlessly
+./run.py report-grids            # Build an HTML report from the saved benchmark results
 ```
 
 To calculate and immediately replay:
@@ -139,6 +140,10 @@ step count in all three modes with Vulkan validation off, and writes solver
 memory plus median GPU and wall time per step over three trials to
 `output/grid_benchmark/my.json`. The settings used in the
 [grid storage benchmark](docs/grid_reuse_report.md) are in `benchmarks/`.
+Run `./run.py report-grids` to turn the saved results into
+`output/grid_benchmark/report.html`, a single page with charts that opens
+without a server. Pass several JSON files or folders to put results from
+more than one GPU in the same page.
 
 ## Live configuration
 

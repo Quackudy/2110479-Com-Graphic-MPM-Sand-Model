@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bootstrap wrapper: check tools, fetch assets, build, then run the binary.
 
-Command documentation lives in the binary (`./run.py --help`); `test` is
-handled here. Particle data is validated by SimulationConfig::loadParticles.
+Command documentation lives in the binary (`./run.py --help`); `test` and
+`report-grids` are handled here. Particle data is validated by SimulationConfig::loadParticles.
 Works on Linux and Windows (`py run.py ...`).
 """
 import os
@@ -71,6 +71,10 @@ def build() -> None:
 
 
 def main(args: list[str]) -> int:
+    # The report reads saved JSON only, so it needs neither the GPU toolchain nor a build.
+    if args[:1] == ["report-grids"]:
+        run([sys.executable, str(ROOT / "tools" / "report_grids.py"), *args[1:]])
+        return 0
     check_prerequisites()
     setup_assets()
     build()
