@@ -34,8 +34,9 @@ int main(int argc, char **argv) {
             }
             commands::calculate(exe, path, storage.value_or(GridStorage::Shared));
         } else if (command == "benchmark-grids" && argc <= 3) {
-            commands::benchmarkGrids(exe.parent_path(), argc == 3 ? std::filesystem::path(argv[2]) : commands::root / "sand.json",
-                           commands::output / "grid_reuse_benchmark.json");
+            const auto settings = argc == 3 ? std::filesystem::path(argv[2]) : commands::root / "sand.json";
+            commands::benchmarkGrids(exe.parent_path(), settings,
+                                     commands::output / "grid_benchmark" / settings.stem().concat(".json"));
         } else if (command == "play" || command == "live") {
             uint32_t n = 0;
             bool hasFrames = false;
@@ -69,7 +70,8 @@ int main(int argc, char **argv) {
                    "  ./run.py calculate [settings.json] [--separate-grid-buffers | --sparse-grid-buffers]   Calculate and replace the saved scene\n"
                    "  ./run.py live [--frames N] [--separate-grid-buffers | --sparse-grid-buffers]   Run and draw live physics\n"
                    "  ./run.py play [--frames N]           Play saved affine particles\n"
-                   "  ./run.py benchmark-grids [settings.json]  Compare CK grid memory and timing\n"
+                   "  ./run.py benchmark-grids [settings.json]  Compare CK grid memory and time per step\n"
+                   "  ./run.py report-grids [json...]      Build an HTML report from benchmark results (run.py only)\n"
                    "  ./run.py evaluate                    Run numerical reference checks\n"
                    "  ./run.py test                        Build and run the ctest suite (run.py only)\n";
         else

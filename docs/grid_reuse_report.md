@@ -1,169 +1,119 @@
 # CK-MPM grid storage benchmark
 
-At (256^3) with 511,902 particles, the sparse layout lowered solver
-allocations from **606 MiB (separate dense buffers)** or **381 MiB (shared
-dense buffer)** to **104 MiB**. GPU step time was **4.05 ms** with sparse
-blocks, **10.19 ms** with separate dense buffers, and **10.93 ms** with a
-shared dense buffer. At (64^3), separate dense buffers were faster.
-The one-buffer variant implements the independent grid processing suggested
-in [CK-MPM, §6.2.1](https://arxiv.org/html/2412.10399v4#S6.SS2.SSS1).
-The paper's CUDA implementation already uses sparse blocks.
+NVIDIA GeForce RTX 3060 Laptop GPU, Arch Linux, Release build, Vulkan
+validation off. Settings are in [`benchmarks/`](../benchmarks): 511,902
+armadillo particles, a fixed step of 0.000015 s, 10 frames of 125 steps
+(1,250 steps, 0.01875 simulated seconds, per trial). Each layout runs 4 warmup
+steps, then 3 trials from the same initial state. Times are medians over the
+trials.
 
-## What changes
+- **Memory** is the size Vulkan requires for the solver buffers: particles,
+  grid, partial transfer, sparse index and health. Particles take 93.73 MiB in
+  every layout. Sparse grid memory is the reserved pool, not only the active
+  blocks.
+- **GPU ms/step** sums the timestamps of every pass in one step, including
+  the barriers between them.
+- **Wall ms/step** is CPU time across `advance` calls divided by steps. The CPU
+  waits for the GPU after every frame of 125 steps.
 
-**Separate buffers** (dual in the benchmark JSON) stores both grids and runs
-one dispatch for each of clear, particle-to-grid, grid update, grid-to-particle
-and material update.
-**Shared buffer** (reuse in the JSON) runs the first four passes for grid A,
-then repeats them for grid B using the same grid buffer. Grid A saves the weighted velocity and affine
-velocity moment (B_A) per particle. Grid B adds to those sums and calculates
-the combined position moment (D_A + D_B) from weights and offsets.
-The solver updates velocity, deformation, position and material once, after
-both grids have used the old particle state.
+## Memory and time per step
 
-**Sparse blocks** keeps both grids in a packed pool of (4×4×4) node
-blocks. It identifies the blocks touched by either grid's particle transfer
-before P2G. A lookup table maps each logical block coordinate to a pool slot.
-Clear and grid update operate on that pool and G2P gathers from both grids.
-This avoids the per-particle partial sums used by the shared buffer.
+| Grid | Layout | Total MiB | Grid MiB | Partial transfer MiB | GPU ms/step | Wall ms/step |
+|---|---|---:|---:|---:|---:|---:|
+| 64³ | Separate | 101.73 | 8.00 | 0.00 | 4.28 | 4.29 |
+| 64³ | Shared | 128.98 | 4.00 | 31.24 | 5.53 | 5.54 |
+| 64³ | Sparse | 97.68 | 3.91 | 0.00 | 5.71 | 5.73 |
+| 128³ | Separate | 157.73 | 64.00 | 0.00 | 4.09 | 4.10 |
+| 128³ | Shared | 156.98 | 32.00 | 31.24 | 4.95 | 4.96 |
+| 128³ | Sparse | 97.90 | 3.91 | 0.00 | 4.40 | 4.42 |
+| 256³ | Separate | 605.73 | 512.00 | 0.00 | 8.40 | 8.41 |
+| 256³ | Shared | 380.98 | 256.00 | 31.24 | 9.11 | 9.12 |
+| 256³ | Sparse | 103.58 | 7.81 | 0.00 | 4.00 | 4.01 |
 
-The pool grows when a substep needs more slots. In that case the solver leaves
-the particles at the last completed substep, reads a 16-byte status record,
-allocates a larger pool, and retries. The next submission starts again from
-the same particle positions for the failed step. The status readback happens
-once per submitted batch, including batches that fit. Allocation totals
-include both the reserved pool capacity and the block lookup tables.
+Differences under 5% are within the measurement error (see below). At 64³,
+Shared and Sparse are not distinguishable.
 
-Grid nodes hold three momentum/velocity components and mass (16 bytes per
-node). The first grid's partial sum takes 64 bytes per particle with the padded
-GLSL storage layout. At small resolutions this additional allocation can exceed
-the grid buffer it replaces. At (256^3), the second grid would take 256 MiB
-and the scratch buffer takes 31.24 MiB. The paper uses sparse CUDA grids.
-The comparisons below measure the storage layouts in the same Vulkan solver.
+## GPU time per stage at 256³ (ms/step)
 
-## Full-size armadillos
-
-RTX 4060 Laptop GPU, Release build, with Vulkan and synchronization validation
-enabled. All layouts use the same 511,902 armadillo points, opposing initial
-speeds of 0.5, (E=10^4), (
-u=0.4), density 2, friction 30°, gravity −2,
-boundary thickness (1/24), and a fixed step of 0.000015 s. The first four
-steps warm up each layout and prepare its pool, then the initial particle state
-is restored. Each timed trial advances six frames of 16 substeps, or 0.00144
-simulated seconds. Timing entries are medians of three trials, each running
-separate, shared, then sparse in that order.
-
-| Resolution | Layout | Solver MiB | GPU ms/step | Wall ms/frame with health check |
-|---|---|---:|---:|---:|
-| (64^3) | Separate | 101.73 | 4.39 | 72.42 |
-| (64^3) | Shared | 128.98 | 5.70 | 93.80 |
-| (64^3) | Sparse | 97.68 | 6.12 | 100.18 |
-| (128^3) | Separate | 157.73 | 4.45 | 73.38 |
-| (128^3) | Shared | 156.98 | 5.35 | 88.78 |
-| (128^3) | Sparse | 97.90 | 4.72 | 77.97 |
-| (256^3) | Separate | 605.73 | 10.19 | 165.51 |
-| (256^3) | Shared | 380.98 | 10.93 | 177.90 |
-| (256^3) | Sparse | **103.58** | **4.05** | **67.72** |
-
-At (256^3), the sparse layout allocated **82.9% less solver memory** than
-separate buffers and **72.8% less** than the shared buffer. The warmup grew
-the sparse pool once from 4,000 to 8,000 slots. Over the timed steps, a peak
-of 4,592 blocks were active across both grids. Of the 103.58 MiB allocated,
-93.73 MiB stored particles, 7.81 MiB held the reserved grid pool, and 2.03 MiB
-held the sparse index. The sparse solver peak during the warmup reallocation
-was 109.50 MiB. The median trial p95 frame wall times including health checks
-at (256^3) were 176.93 ms (separate), 179.36 ms (shared), and 69.02 ms
-(sparse). With six frames per trial, the p95 is the slowest frame.
-
-| GPU stage at (256^3) (ms/step) | Separate | Shared | Sparse |
+| Stage | Separate | Shared | Sparse |
 |---|---:|---:|---:|
-| Clear block lookup | — | — | 0.007 |
-| Activate blocks | — | — | 0.175 |
-| Clear grid | 2.168 | 2.084 | 0.009 |
-| Particle to grid | 1.725 | 1.942 | 2.230 |
-| Grid update | 4.669 | 4.477 | 0.025 |
-| Grid to particle | 0.912 | 1.706 | 0.825 |
-| Material update | 0.735 | 0.723 | 0.724 |
+| Clear block lookup | — | — | 0.008 |
+| Activate blocks | — | — | 0.187 |
+| Clear grid | 1.670 | 1.671 | 0.014 |
+| Particle to grid | 1.843 | 2.013 | 2.244 |
+| Grid update | 3.397 | 3.393 | 0.032 |
+| Grid to particle | 0.829 | 1.351 | 0.825 |
+| Material update | 0.661 | 0.684 | 0.690 |
 
-Stage medians are taken independently. GPU timestamps include barriers and sum
-the two passes in shared mode. Sparse storage adds work to mark and look up
-blocks, but reduces clearing and grid updates substantially at high resolution.
-At (64^3), the dense grid is already cheap to clear and update, so that extra
-work makes the sparse step slower.
+Shared-buffer stages sum the grid A and grid B passes.
 
-Allocation totals use the sizes Vulkan requires for particles, grids, partial
-transfers, sparse index and health buffer. They exclude render targets, driver
-allocations and upload/readback staging. Live switching and pool growth
-temporarily retain the old buffers until new allocations are ready. The live
-log includes this peak.
+## Sparse blocks
 
-## Agreement through a collision
-
-The full-size timing trials end before the collision. A separate (64^3) run
-used 80,000 particles, a 0.000075 s step, and 9,000 steps (0.675 simulated
-seconds). Each armadillo's average Z velocity reversed sign in all three
-layouts. The comparison matches particle IDs at the last simulated frame.
-
-| Compared with separate buffers | RMS position difference (cells) | Largest position difference (cells) | Relative deformation gradient L2 difference |
+| Grid | Pool capacity | Peak active | Pool growths |
 |---|---:|---:|---:|
-| Shared buffer | 0.00059 | 0.00318 | 0.0188% |
-| Sparse blocks | 0.00050 | 0.00296 | 0.0177% |
+| 64³ | 4,000 | 289 | 0 |
+| 128³ | 4,000 | 1,060 | 0 |
+| 256³ | 8,000 | 4,622 | 1 |
 
-All layouts passed GPU health checks with zero Vulkan validation messages.
-The worst sparse RMS position difference across the short full-size trials
-was (7.0×10^{-8}) cells. Small differences can accumulate because
-particle-to-grid atomics can add contributions in a different floating-point
-order. The full-size collision was not measured.
+Growths include warmup. The 256³ pool grew once during warmup.
 
-A (65^3) check with 8,192 particles also exercised a grid whose resolution
-is not a multiple of four. The sparse pool grew in warmup and again during
-the timed steps (263 → 526 slots). The final positions matched the separate
-layout at float32 precision, and Vulkan validation emitted no messages.
+## Why these settings
 
-## Offline and live checks
+**Taken from the CK-MPM author's sand-armadillo scene**
+(`third_party/CK-MPM/tests/sand_armadillo/test_sand_armadillo.cuh`), so the
+material and workload match the paper's:
 
-All five CTest tests passed on Linux. The numerical fixtures compare particle
-positions, velocities, affine matrices, deformation and stress after two
-substeps, and force a sparse pool resize. They also verify that changing
-storage preserves the particle state exactly.
+| Key | Value | Source |
+|---|---|---|
+| `particles_per_model` | 255951 | `kParticleCount`; every point in each armadillo file |
+| `young_modulus` | 10000 | `kE_ = 1e4` |
+| `poisson_ratio` | 0.4 | `kNu_ = 0.4f` |
+| `density` | 2 | `kRho_ = 2.0f` |
+| `gravity` | −2 | `GetGravityImpl()` |
+| `cfl` | 0.5 | `kCfl_ = 0.5f` |
+| initial z velocity | ±0.5 | the scene's initial velocities, set in `loadParticles` |
+| `grid` 256 | | `kDx_ = 1/256` |
 
-An offline smoke test saved and played a sparse CK scene with 8,192 particles.
-The cache used the same format as the two dense layouts. A 250-frame live run
-started directly in sparse mode and cycled through all three layouts using the
-button. It recorded three switches, zero resets, zero validation messages,
-and no particle readback. Its sparse pool held up to 570 active blocks. Linux
-was tested on the RTX 4060 Laptop GPU. Windows was not tested.
+**Chosen for this benchmark**
 
-## Reproducing the measurements
+| Key | Value | Reason |
+|---|---|---|
+| `grid` 64, 128 | | Added to show where each layout wins. Sparse costs more than the dense layouts at 64³ and less at 256³. |
+| `dt` | 0.000015 | The solver rejects steps above `cfl / grid / sound speed`, which is 1.89e-5 at 256³. The author's scene uses 5e-5, which this check rejects at 128³ and 256³. One `dt` is used for every grid so all three simulate the same motion. |
+| `boundary` | 1/24 | Must be at least `2 / grid` (0.031 at 64³). 1/24 passes at every grid, so the walls sit at the same place in each. Not taken from the author's scene. |
+| `friction_angle` | 30 | Not taken from the author's scene, which sets none that we found. A moderate sand friction angle. |
+| `steps_per_frame`, `fps`, `seconds` | 125, 10, 1 | `ceil(seconds × fps)` = 10 frames of 125 steps, which is 1,250 steps. `seconds` and `fps` only set the frame count here; simulated time is steps × `dt`. |
 
-Run `./run.py benchmark-grids my.json` and save
-`output/grid_reuse_benchmark.json` after each trial. Start from `sand.json`
-and set the values from the workload table. Point `assets` to the asset
-directory relative to your settings file. For the benchmark command,
-`ceil(seconds × fps)` gives the number of timed frames and
-`dt × steps_per_frame` gives the simulated time in each frame. Offline
-`calculate` instead chooses the number of substeps needed for each output frame.
+**Why 1,250 steps per trial.** A longer run does not change the result much.
+A separate one-off run (not part of the repo) simulated 0.5 s (31,250 steps) at
+128³ with `dt` = 1.6e-5, and at 256³ for sparse only. It showed:
 
-| Settings key | Full-size timing | Collision check |
-|---|---:|---:|
-| `grid` | 64, 128, 256 | 64 |
-| `particles_per_model` | 255951 | 40000 |
-| `dt` | 0.000015 | 0.000075 |
-| `steps_per_frame` | 16 | 300 |
-| `fps` | 24 | 50 |
-| `seconds` | 0.25 | 0.60 |
-| `young_modulus` | 10000 | 10000 |
-| `poisson_ratio` | 0.4 | 0.4 |
-| `density` | 2 | 2 |
-| `gravity` | −2 | −2 |
-| `friction_angle` | 30 | 30 |
-| `cfl` | 0.5 | 0.5 |
-| `boundary` | 0.041666666666666664 | 0.041666666666666664 |
-| `kernel` | ck | ck |
+- The mean GPU time per step over the whole 0.5 s was 4.00, 5.06 and 4.47 ms
+  for Separate, Shared and Sparse at 128³, and 3.98 ms for Sparse at 256³.
+  The mean over only the first 0.02 s was within 4% of these (−3.9% to
+  +2.5%). The armadillos collide at about 0.17 s, so this covers a short
+  period before the collision.
+- Sparse peak active blocks at 128³ rose from 1,060 to 1,109 and stopped
+  changing after about 0.15 s. The pool capacity did not change after warmup
+  at either grid, so memory does not depend on run length.
+- A sustained run reads Shared and Sparse about 5% slower than the short
+  benchmark. We did not find the cause.
 
-For offline end-to-end timing, run `calculate` with either storage flag or
-with the shared-buffer default. The performance log records wall time per
-simulated frame before and after snapshot readback, checking and writing.
-For live runs, it records per-mode GPU step time, physics wall time per
-update, and wall time per active rendered frame. Live switches are timed
-separately. Use the same initial state and settings for a controlled comparison.
+Five repeats of an earlier 96-step benchmark at 128³ varied by about 1%.
+Two full runs of the current settings agreed within 1% everywhere except
+Shared at 64³, which read 5.82 and 5.53 ms. 1,250 steps per trial keeps the
+time to about 3 minutes for all three grids, and 3 trials give a median that
+ignores one outlier. Running longer would not reduce the measurement error
+below the 2–5% offset above.
+
+## Reproducing
+
+```sh
+./run.py benchmark-grids benchmarks/grid_64.json
+./run.py benchmark-grids benchmarks/grid_128.json
+./run.py benchmark-grids benchmarks/grid_256.json
+```
+
+Each run writes `output/grid_benchmark/grid_<N>.json`, which records the GPU
+name. Expect about 3 minutes for all three on the GPU above. Results from
+another GPU are not comparable with these tables.

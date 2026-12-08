@@ -25,9 +25,11 @@ command. Each command has its own file in `src/commands/`.
 
 For the research project, start with `benchmarkGrids()`. It loads the scene
 once, then gives each layout its own solver with the same initial particles.
-The loop calls `simulation.advance(steps, dt)` to move the particles, then
-checks their health. [Simulation::advance](src/simulation.cpp) selects the
-pass schedule and dispatches the shaders in `shaders/`.
+After a short warmup, it resets the particles and runs three timed trials.
+Each trial calls `simulation.advance(steps, dt)` and checks particle health
+once at the end, outside the timed region.
+[Simulation::advance](src/simulation.cpp) selects the pass schedule and
+dispatches the shaders in `shaders/`.
 
 Follow the shaders in this order: [P2G](shaders/p2g.comp) writes particle
 mass and momentum to the grid, [grid update](shaders/grid_update.comp)
@@ -86,6 +88,7 @@ On Windows use `py run.py ...` instead of `./run.py ...`.
 ./run.py play                    # Replay the saved affine particle scene
 ./run.py evaluate                # Run numerical reference checks
 ./run.py benchmark-grids         # Compare CK grid modes headlessly
+./run.py report-grids            # Build an HTML report from the saved benchmark results
 ```
 
 To calculate and immediately replay:
@@ -134,10 +137,15 @@ and wall time including snapshot work. Live logs break down timing by storage
 mode and record the temporary memory peak while switching buffers.
 
 Run `./run.py benchmark-grids my.json` to compare the modes without rendering
-or replacing the saved scene. It uses the same initial state, timestep, and
-step count in all three modes, writes `output/grid_reuse_benchmark.json`, and
-compares final particle states. See the [grid reuse report](docs/grid_reuse_report.md)
-for measurements and test settings, including the sparse layout.
+or replacing the saved scene. It runs the same initial state, timestep and
+step count in all three modes with Vulkan validation off, and writes solver
+memory plus median GPU and wall time per step over three trials to
+`output/grid_benchmark/my.json`. The settings used in the
+[grid storage benchmark](docs/grid_reuse_report.md) are in `benchmarks/`.
+Run `./run.py report-grids` to turn the saved results into
+`output/grid_benchmark/report.html`, a single page with charts that opens
+without a server. Pass several JSON files or folders to put results from
+more than one GPU in the same page.
 
 ## Live configuration
 

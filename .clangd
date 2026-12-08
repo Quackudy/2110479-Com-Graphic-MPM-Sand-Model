@@ -1,3 +1,17 @@
 CompileFlags:
   CompilationDatabase: build
   Add: [-std=c++20]
+---
+# Not in compile_commands.json (built by a custom nvcc rule). Clangd's fallback
+# command runs from the file's directory, so include paths are relative to tools/.
+If:
+  PathMatch: tools/.*\.cu
+CompileFlags:
+  Add:
+    - -xcuda
+    - --cuda-host-only
+    - -Wno-unknown-cuda-version
+    - -I../src
+    - -I../third_party/CK-MPM/include
+    - -std=c++20
+  Compiler: clang++
