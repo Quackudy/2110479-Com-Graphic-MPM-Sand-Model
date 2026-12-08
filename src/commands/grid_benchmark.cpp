@@ -27,7 +27,6 @@ void benchmarkGrids(const std::filesystem::path &shaders, const std::filesystem:
                     const std::filesystem::path &reportPath) {
     // Run the same headless workload for each layout; validation stays off so it cannot skew timing.
     const auto config = SimulationConfig::load(settings);
-    if (config.kernel != "ck") throw std::runtime_error("grid comparison requires the CK kernel");
     const auto initial = config.loadParticles();
     const auto frames = uint32_t(std::ceil(config.seconds * config.fps));
     const float dt = config.timestep();

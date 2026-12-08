@@ -34,7 +34,8 @@ SimulationConfig SimulationConfig::load(const std::filesystem::path &path, bool 
     c.fps = integer("fps", c.fps);
     c.seconds = j.value("seconds", c.seconds);
     c.stepsPerFrame = integer("steps_per_frame", c.stepsPerFrame);
-    c.kernel = j.value("kernel", c.kernel);
+    if (j.contains("kernel") && j["kernel"] != "ck")
+        throw std::runtime_error("only the CK kernel is supported");
     c.young = j.value("young_modulus", c.young);
     c.poisson = j.value("poisson_ratio", c.poisson);
     c.density = j.value("density", c.density);
@@ -60,7 +61,7 @@ void SimulationConfig::validate(bool manualLiveDt) const {
         young <= 0 || !finite(poisson) || poisson <= -1 || poisson >= 0.5 || !finite(density) ||
         density <= 0 || !finite(gravity) || !finite(friction) || friction <= 0 || friction >= 90 ||
         !finite(cfl) || cfl <= 0 || cfl > 0.5 || !finite(dt) || dt < 0 || !finite(boundary) ||
-        boundary < 2.0f / grid || boundary >= 0.2 || (kernel != "ck" && kernel != "quadratic"))
+        boundary < 2.0f / grid || boundary >= 0.2)
         throw std::runtime_error("invalid simulation settings; see sand.json and README");
     if (stepsPerFrame < 1 || stepsPerFrame > 4096)
         throw std::runtime_error("steps_per_frame must be 1..4096");
@@ -79,11 +80,9 @@ float SimulationConfig::timestep() const {
 // Pack the scalar settings and grid dimensions used by the compute shaders.
 Parameters SimulationConfig::parameters(uint32_t count, float stepDt) const {
     const float volume = 1e-7f * 255951.0f / particlesPerModel;
-    const uint32_t grids = kernel == "ck" ? 2 : 1;
     return {.particleCount = count,
             .gridResolution = grid,
-            .kernel = kernel == "ck" ? 0u : 1u,
-            .nodeCount = grids * grid * grid * grid,
+            .nodeCount = 2 * grid * grid * grid,
             .dt = stepDt,
             .dx = 1.0f / grid,
             .particleMass = volume * density,
@@ -102,7 +101,7 @@ Json SimulationConfig::json() const {
             {"fps", fps},
             {"seconds", seconds},
             {"steps_per_frame", stepsPerFrame},
-            {"kernel", kernel},
+            {"kernel", "ck"},
             {"young_modulus", young},
             {"poisson_ratio", poisson},
             {"density", density},

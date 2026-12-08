@@ -39,7 +39,7 @@ void configureControls(GLFWwindow *window, Controls &controls) {
             c.time = std::max(0.0, c.time - 0.5);
         if (!c.livePhysics && key == GLFW_KEY_RIGHT)
             c.time += 0.5;
-        if (c.gridButton && key == GLFW_KEY_G)
+        if (c.livePhysics && key == GLFW_KEY_G)
             c.switchGrid = true;
         if (key == GLFW_KEY_TAB) {
             c.captured = !c.captured;
@@ -50,7 +50,7 @@ void configureControls(GLFWwindow *window, Controls &controls) {
     });
     glfwSetMouseButtonCallback(window, [](GLFWwindow *w, int button, int action, int) {
         auto &c = *static_cast<Controls *>(glfwGetWindowUserPointer(w));
-        if (!c.gridButton || c.captured || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
+        if (!c.livePhysics || c.captured || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
             return;
         double x, y;
         glfwGetCursorPos(w, &x, &y);

@@ -1,6 +1,5 @@
 {
   "assets": "../third_party/CK-MPM/asset/particle_data",
-  "kernel": "ck",
   "grid": 64,
   "particles_per_model": 255951,
   "seconds": 1.0,

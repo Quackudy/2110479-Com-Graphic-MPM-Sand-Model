@@ -22,17 +22,16 @@ enum class GridPass : uint32_t { AllGrids, GridAOnly, GridBOnly };
 
 // Match the scalar offsets of the GLSL push constant block in mpm_common.glsl.
 struct alignas(16) Parameters {
-  uint32_t particleCount, gridResolution, kernel, nodeCount;
+  uint32_t particleCount, gridResolution, nodeCount;
+  GridPass gridPass = GridPass::AllGrids;
   float dt, dx, particleMass, particleVolume;
   float shearModulus, lameLambda, gravity, boundaryCells;
   float sinFrictionAngle, massCutoff;
-  GridPass gridPass = GridPass::AllGrids;
-  uint32_t reserved = 0;
   uint32_t blockCapacity = 0, batchStep = 0, pageCount = 0, blocksPerAxis = 0;
 };
 static_assert(sizeof(Parameters) == 80 && offsetof(Parameters, dt) == 16 &&
-              offsetof(Parameters, shearModulus) == 32 && offsetof(Parameters, gridPass) == 56 &&
-              offsetof(Parameters, blockCapacity) == 64);
+              offsetof(Parameters, shearModulus) == 32 && offsetof(Parameters, gridPass) == 12 &&
+              offsetof(Parameters, blockCapacity) == 56);
 
 struct SimulationConfig {
   uint32_t grid = 128, particlesPerModel = 32768, fps = 24;
@@ -40,7 +39,6 @@ struct SimulationConfig {
   uint32_t stepsPerFrame = 3;
   float young = 10000, poisson = 0.4f, density = 2, gravity = -2, friction = 30;
   float cfl = 0.25f, dt = 0, boundary = 0.03125f;
-  std::string kernel = "ck";
   std::filesystem::path assets;
   static SimulationConfig load(const std::filesystem::path &path, bool manualLiveDt = false);
   void validate(bool manualLiveDt = false) const;
