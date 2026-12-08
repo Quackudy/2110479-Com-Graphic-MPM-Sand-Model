@@ -91,12 +91,11 @@ uint64_t allocationBytes(const Buffer &buffer) {
 }
 // Keep short report keys separate from the labels displayed to the user.
 const char *Simulation::gridMode() const {
-    return parameters.kernel != 0 ? "quadratic" : storage == GridStorage::Sparse ? "sparse" :
+    return storage == GridStorage::Sparse ? "sparse" :
            storage == GridStorage::Shared ? "reuse" : "dual";
 }
 const char *Simulation::gridBufferLabel() const {
-    return parameters.kernel != 0 ? "Quadratic buffer" :
-           storage == GridStorage::Sparse ? "Sparse blocks" :
+    return storage == GridStorage::Sparse ? "Sparse blocks" :
            storage == GridStorage::Shared ? "Shared buffer" : "Separate buffers";
 }
 // Count Vulkan buffer allocations for the solver, including reserved sparse capacity.
@@ -116,7 +115,6 @@ Json Simulation::sparseStatistics() const {
 }
 // Pick the initial grid allocation for the requested storage mode.
 void Simulation::setGridStorage(GridStorage mode) {
-    if (parameters.kernel != 0) mode = GridStorage::Dual;
     if (*grid.handle && mode == storage) return;
     const uint32_t side = (parameters.gridResolution + 3) / 4, pageCount = 2 * side * side * side;
     const uint32_t capacity = mode == GridStorage::Sparse
@@ -129,7 +127,7 @@ void Simulation::allocateGrid(GridStorage mode, uint32_t capacity) {
     const uint32_t side = (n + 3) / 4, pageCount = 2 * side * side * side;
     const bool reuse = mode == GridStorage::Shared;
     const uint32_t nodes = capacity ? capacity * 64 :
-        n * n * n * (parameters.kernel == 0 && !reuse ? 2 : 1);
+        n * n * n * (reuse ? 1 : 2);
     const auto gridBytes = vk::DeviceSize(nodes) * sizeof(glm::vec4);
     // Bind small valid placeholders for buffers unused by a storage mode.
     constexpr auto partialStride = 4 * sizeof(glm::vec4);

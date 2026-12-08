@@ -16,7 +16,7 @@ struct Window {
 struct Controls {
     scene::Camera camera;
     bool captured = false, paused = false, livePhysics = false, restart = false;
-    bool gridButton = false, switchGrid = false;
+    bool switchGrid = false;
     double time = 0, lastX = 0, lastY = 0;
 };
 

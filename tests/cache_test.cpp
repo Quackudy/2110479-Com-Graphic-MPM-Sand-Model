@@ -95,6 +95,13 @@ int main() {
         rejects([&] { SimulationConfig::load(configPath); });
         config = SimulationConfig::load(configPath, true);
         require(config.dt == .005f && config.stepsPerFrame == 3, "manual live settings round trip");
+        settings.erase("kernel");
+        std::ofstream(configPath) << settings.dump();
+        require(SimulationConfig::load(configPath, true).json().at("kernel") == "ck",
+                "CK is the default without a kernel setting");
+        settings["kernel"] = "quadratic";
+        std::ofstream(configPath) << settings.dump();
+        rejects([&] { SimulationConfig::load(configPath, true); });
         for (uint32_t invalid : {0u, 4097u})
             rejects([&] { auto c = config; c.stepsPerFrame = invalid; c.validate(true); });
         for (float invalid : {-1.f, std::numeric_limits<float>::infinity()})

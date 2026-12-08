@@ -17,11 +17,10 @@ layout(std430, set=0, binding=4) buffer SparseIndex {
 };
 // The CPU sends these settings with each dispatch. See Parameters in simulation_config.hpp.
 layout(push_constant) uniform Parameters {
-    uint particleCount, gridResolution, kernel, nodeCount;
+    uint particleCount, gridResolution, nodeCount, gridPass;
     float dt, dx, particleMass, particleVolume;
     float shearModulus, lameLambda, gravity, boundaryCells;
     float sinFrictionAngle, massCutoff;
-    uint gridPass, reserved;
     uint blockCapacity, batchStep, pageCount, blocksPerAxis;
 } params;
 

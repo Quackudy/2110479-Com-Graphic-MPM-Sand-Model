@@ -100,12 +100,12 @@ Both transfers use the same compact kernel (CK) through `interpolation`
 and `kernelWeight`.
 
 #excerpt("shaders/interpolation.glsl",
-  "float shift = grid == 0 ? -0.25 : 0.25;",
-  last: "weights = mat3(w, vec3(1)-w, vec3(0));")
+  "float shift = gridShift(grid);",
+  last: "weights = mat2x3(lowerWeight, vec3(1)-lowerWeight);")
 
 `xp` is the particle's position in grid cells and `d` is its fractional
 position between a lower and upper node on each axis. The sine formula
-gives the lower node's weight and `1-w` gives the upper one's weight.
+gives the lower node's weight and `1-lowerWeight` gives the upper one's weight.
 `kernelWeight` multiplies the three axis weights to get the weight of a 3D node.
 At the midpoint on an axis, both weights are 0.5.
 
@@ -163,7 +163,7 @@ local fit for how velocity changes with position. If two sides move toward
 each other, $C$ captures compression even if the particle's center barely moves.
 
 #excerpt("shaders/g2p.comp",
-  "float average=1.0/float(grids);",
+  "float average=1.0/float(GridCount);",
   last: "particle.velocity.xyz=velocity;")
 
 In the code, `mat3(1)` is the identity matrix. The line computing `trialDeformation` applies the

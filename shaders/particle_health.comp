@@ -21,10 +21,9 @@ void main() {
         if (any(lessThan(v.position.xyz,vec3(0))) || any(greaterThan(v.position.xyz,vec3(1))))
             flags|=2u;
         if ((flags&3u)==0u) {
-            bool ck=params.kernel==0;
             vec3 x=v.position.xyz*float(params.gridResolution);
-            ivec3 low=ivec3(floor(x-(ck ? .25 : .5)));
-            ivec3 high=ivec3(floor(x+(ck ? .25 : -.5)))+(ck ? 1 : 2);
+            ivec3 low=ivec3(floor(x-.25));
+            ivec3 high=ivec3(floor(x+.25))+1;
             if (!validNode(low) || !validNode(high)) flags|=4u;
         }
     }

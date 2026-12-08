@@ -68,25 +68,23 @@ void fixtures(const std::filesystem::path &directory, const std::filesystem::pat
     simulation.stage(Simulation::Material, config.timestep());
     dump(directory / "second_final.bin", simulation.readParticles());
     // Compare both alternate grid layouts against the dense two-step result.
-    if (config.kernel == "ck") {
-        // Check that changing storage preserves the live particle state.
-        simulation.reset(input);
-        simulation.stage(Simulation::Material, config.timestep());
-        simulation.setGridStorage(GridStorage::Shared);
-        simulation.advance(2, config.timestep());
-        dump(directory / "reuse_final.bin", simulation.readParticles());
-        simulation.setGridStorage(GridStorage::Sparse);
-        dump(directory / "reuse_switched_final.bin", simulation.readParticles());
-        simulation.setGridStorage(GridStorage::Dual);
-        simulation.reset(input);
-        simulation.stage(Simulation::Material, config.timestep());
-        simulation.setGridStorage(GridStorage::Sparse);
-        simulation.advance(2, config.timestep());
-        if (simulation.substeps != 2)
-            throw std::runtime_error("sparse retry changed the number of substeps");
-        dump(directory / "sparse_final.bin", simulation.readParticles());
-        std::ofstream(directory / "sparse.json") << simulation.sparseStatistics().dump(2);
-    }
+    // Check that changing storage preserves the live particle state.
+    simulation.reset(input);
+    simulation.stage(Simulation::Material, config.timestep());
+    simulation.setGridStorage(GridStorage::Shared);
+    simulation.advance(2, config.timestep());
+    dump(directory / "reuse_final.bin", simulation.readParticles());
+    simulation.setGridStorage(GridStorage::Sparse);
+    dump(directory / "reuse_switched_final.bin", simulation.readParticles());
+    simulation.setGridStorage(GridStorage::Dual);
+    simulation.reset(input);
+    simulation.stage(Simulation::Material, config.timestep());
+    simulation.setGridStorage(GridStorage::Sparse);
+    simulation.advance(2, config.timestep());
+    if (simulation.substeps != 2)
+        throw std::runtime_error("sparse retry changed the number of substeps");
+    dump(directory / "sparse_final.bin", simulation.readParticles());
+    std::ofstream(directory / "sparse.json") << simulation.sparseStatistics().dump(2);
     Json metadata{{"gpu", context.properties().deviceName.data()},
                   {"validation", context.validationEnabled()},
                   {"sync_validation", context.syncValidationEnabled()},

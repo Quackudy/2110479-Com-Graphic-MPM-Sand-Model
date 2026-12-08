@@ -126,8 +126,7 @@ In live mode, click the buffer label in the top left or press **G** to cycle
 through Shared buffer → Separate buffers → Sparse blocks. Press **Tab** to
 release the cursor for clicking. Use `./run.py live --sparse-grid-buffers`
 to start with sparse storage. Switching keeps the current
-particle state and simulation time. The quadratic kernel uses one grid and has
-no switch.
+particle state and simulation time.
 
 Pass `--separate-grid-buffers` or `--sparse-grid-buffers` to `calculate` to
 select a different layout offline. All modes use the same saved scene format.
@@ -162,6 +161,7 @@ effect at startup without rebuilding. The main stepping controls are:
 
 These entries belong in the existing configuration alongside its material,
 grid and asset settings.
+Existing configs with `"kernel": "ck"` still load. New configs can omit it.
 
 | Setting | Meaning |
 |---|---|
@@ -169,7 +169,6 @@ grid and asset settings.
 | `dt` | Simulated seconds per numerical step. A positive value is used exactly in live mode; `0` selects the acoustic CFL timestep. |
 | `steps_per_frame` | Physics steps per live update; integer 1–4096. |
 | `grid` | Grid resolution along each axis; integer 16–256, subject to GPU buffer limits. |
-| `kernel` | `ck` for two staggered grids, or `quadratic` for one grid. |
 | `young_modulus` | Material stiffness; positive. |
 | `poisson_ratio` | Elastic compression response; greater than −1 and less than 0.5. |
 | `density` | Material density; positive. |
@@ -244,7 +243,7 @@ Run the tests with `run.py`:
 (`vulkan-validation-layers` on Arch) and fails without them.
 
 Tests cover camera transforms, configuration validation, saved-scene replacement
-and rollback, CK/quadratic transfer stages, affine-state reuse over two steps,
+and rollback, CK transfer stages, affine-state reuse over two steps,
 analytic translation/rotation/shear, GPU max-speed reduction and invalid-state
 detection. Numerical checks require a suitable GPU; interactive checks also
 require a desktop display.

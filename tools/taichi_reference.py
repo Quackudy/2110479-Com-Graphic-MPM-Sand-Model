@@ -19,9 +19,6 @@ class Reference:
         self.cfg = cfg
         self.count = len(p)
         self.n = cfg['grid']
-        self.method = 0 if cfg['kernel'] == 'ck' else 1
-        self.grids = 2 if self.method == 0 else 1
-        self.radius = 2 if self.method == 0 else 3
         self.dt = cfg['dt']
         self.volume = 1e-7*255951/cfg['particles_per_model']
         self.mass = self.volume*cfg['density']
@@ -30,7 +27,7 @@ class Reference:
         s = np.sin(np.deg2rad(cfg['friction_angle']))
         self.ys = np.sqrt(2/3)*2*s/(3-s)
         self.p = ti.field(ti.f32, shape=(len(p), 48))
-        self.grid = ti.Vector.field(4, ti.f32, shape=self.grids*self.n**3)
+        self.grid = ti.Vector.field(4, ti.f32, shape=2*self.n**3)
         self.p.from_numpy(p)
 
     @ti.func
@@ -50,24 +47,14 @@ class Reference:
         return ti.Vector([self.p[p, 0], self.p[p, 1], self.p[p, 2]])
 
     @ti.func
-    # Select CK or quadratic interpolation and compute the node weights.
     def weights(self, pos, g):
-        base = ti.Vector.zero(ti.i32, 3)
-        w = ti.Matrix.zero(ti.f32, 3, 3)
-        if ti.static(self.method == 0):
-            shift = -0.25 if g == 0 else 0.25
-            base = ti.cast(ti.floor(pos*self.n-shift), ti.i32)
-            d = pos*self.n-(base+shift)
-            for axis in ti.static(range(3)):
-                w[axis, 0] = 1-d[axis]+ti.sin(2*np.pi*d[axis])/(2*np.pi)
-                w[axis, 1] = 1-w[axis, 0]
-        else:
-            base = ti.cast(ti.floor(pos*self.n-0.5), ti.i32)
-            d = pos*self.n-base
-            for axis in ti.static(range(3)):
-                w[axis, 0] = 0.5*(1.5-d[axis])**2
-                w[axis, 1] = 0.75-(d[axis]-1)**2
-                w[axis, 2] = 0.5*(d[axis]-0.5)**2
+        shift = -0.25 if g == 0 else 0.25
+        base = ti.cast(ti.floor(pos*self.n-shift), ti.i32)
+        d = pos*self.n-(base+shift)
+        w = ti.Matrix.zero(ti.f32, 3, 2)
+        for axis in ti.static(range(3)):
+            w[axis, 0] = 1-d[axis]+ti.sin(2*np.pi*d[axis])/(2*np.pi)
+            w[axis, 1] = 1-w[axis, 0]
         return base, w
 
     @ti.func
@@ -124,27 +111,23 @@ class Reference:
             PF = self.matrix(p, 20)
             C = self.matrix(p, 36)
             D = ti.Matrix.zero(ti.f32, 3, 3)
-            for g in ti.static(range(self.grids)):
+            for g in ti.static(range(2)):
                 base, w = self.weights(self.position(p), g)
-                shift = 0.0
-                if ti.static(self.method == 0):
-                    shift = -0.25 if g == 0 else 0.25
-                for x, y, z in ti.ndrange(self.radius, self.radius, self.radius):
+                shift = -0.25 if g == 0 else 0.25
+                for x, y, z in ti.ndrange(2, 2, 2):
                     cell = base+ti.Vector([x, y, z])
                     if (cell >= 0).all() and (cell < self.n).all():
                         weight = self.weight(x, y, z, w)
                         r = (cell+shift)/self.n-self.position(p)
                         D += weight*r.outer_product(r)
-            contribution = self.mass*C-self.dt*self.volume*((D/self.grids).inverse()@PF)
-            for g in ti.static(range(self.grids)):
+            contribution = self.mass*C-self.dt*self.volume*((D*0.5).inverse()@PF)
+            for g in ti.static(range(2)):
                 base, w = self.weights(self.position(p), g)
-                for x, y, z in ti.ndrange(self.radius, self.radius, self.radius):
+                for x, y, z in ti.ndrange(2, 2, 2):
                     cell = base+ti.Vector([x, y, z])
                     if (cell >= 0).all() and (cell < self.n).all():
                         weight = self.weight(x, y, z, w)
-                        shift = 0.0
-                        if ti.static(self.method == 0):
-                            shift = -0.25 if g == 0 else 0.25
+                        shift = -0.25 if g == 0 else 0.25
                         r = (cell+shift)/self.n-self.position(p)
                         momentum = weight*(self.mass*velocity+contribution@r)
                         i = self.index(cell, g)
@@ -172,22 +155,20 @@ class Reference:
         for p in range(self.count):
             velocity = ti.Vector.zero(ti.f32, 3)
             B, D = ti.Matrix.zero(ti.f32, 3, 3), ti.Matrix.zero(ti.f32, 3, 3)
-            for g in ti.static(range(self.grids)):
+            for g in ti.static(range(2)):
                 base, w = self.weights(self.position(p), g)
-                for x, y, z in ti.ndrange(self.radius, self.radius, self.radius):
+                for x, y, z in ti.ndrange(2, 2, 2):
                     cell = base+ti.Vector([x, y, z])
                     if (cell >= 0).all() and (cell < self.n).all():
                         weight = self.weight(x, y, z, w)
                         i = self.index(cell, g)
                         u = ti.Vector([self.grid[i][0], self.grid[i][1], self.grid[i][2]])
                         velocity += weight*u
-                        shift = 0.0
-                        if ti.static(self.method == 0):
-                            shift = -0.25 if g == 0 else 0.25
+                        shift = -0.25 if g == 0 else 0.25
                         r = (cell+shift)/self.n-self.position(p)
                         B += weight*u.outer_product(r)
                         D += weight*r.outer_product(r)
-            velocity /= self.grids
+            velocity *= 0.5
             C = B@D.inverse()
             F = (ti.Matrix.identity(ti.f32, 3)+self.dt*C)@self.matrix(p, 8)
             for a in ti.static(range(3)):

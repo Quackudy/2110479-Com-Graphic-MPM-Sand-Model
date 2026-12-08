@@ -36,7 +36,6 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
             throw std::runtime_error("cannot create live window");
         Controls controls;
         controls.livePhysics = true;
-        controls.gridButton = config.kernel == "ck";
         controls.camera.position = {1.05f, .65f, 1.25f};
         controls.camera.target = {.5f, .22f, .6f};
         controls.camera.nearPlane = .01f;
@@ -163,8 +162,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
             renderer.prepareFrame();
             context.beginRendering({.035f, .045f, .065f, 1});
             renderer.draw(controls.camera, 0);
-            if (controls.gridButton)
-                drawGridButton(window.handle, context, simulation.gridBufferLabel(), simulation.gridStorage());
+            drawGridButton(window.handle, context, simulation.gridBufferLabel(), simulation.gridStorage());
             context.endFrame();
             if (advancing) {
                 ++mode.frames;
@@ -229,7 +227,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
             if (!mode.steps) continue;
             const auto name = i == size_t(GridStorage::Sparse) ? "sparse" :
                               i == size_t(GridStorage::Shared) ? "reuse" :
-                              config.kernel == "ck" ? "dual" : "quadratic";
+                              "dual";
             log["grid_mode_timing"][name] = {
                 {"substeps", mode.steps}, {"physics_updates", mode.updates},
                 {"rendered_active_frames", mode.frames},
@@ -241,7 +239,7 @@ void live(const std::filesystem::path &executable, uint32_t stopAfter, GridStora
                     1000 * mode.frameWall / mode.frames;
             std::cout << (i == size_t(GridStorage::Sparse) ? "Sparse blocks" :
                           i == size_t(GridStorage::Shared) ? "Shared buffer" :
-                          config.kernel == "ck" ? "Separate buffers" : "Quadratic buffer")
+                          "Separate buffers")
                       << ": " << mode.gpuMs / mode.steps << " ms GPU/step | "
                       << 1000 * mode.physicsWall / mode.updates << " ms physics wall/frame";
             if (mode.frames)

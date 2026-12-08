@@ -11,8 +11,6 @@ void main() {
     uint p=gl_GlobalInvocationID.x;
     if (p>=params.particleCount || poolOverflow()) return;
     Particle particle=particles[p];
-    uint grids=params.kernel == 0 ? 2 : 1;
-    int radius=params.kernel == 0 ? 2 : 3;
     vec3 velocity=vec3(0); mat3 B=mat3(0), D=mat3(0);
     uint pass = params.gridPass;
     if (pass == GridBOnly) {
@@ -20,10 +18,10 @@ void main() {
         B = partial[p].B;
     }
     // Accumulate weighted velocity and the moments used to fit an affine velocity field.
-    for (uint g=0;g<(pass == GridAOnly ? 1 : grids);++g) {
-        ivec3 base; mat3 w;
+    for (uint g=0;g<(pass == GridAOnly ? 1 : GridCount);++g) {
+        ivec3 base; mat2x3 w;
         interpolation(particle.position.xyz,g,base,w);
-        for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
+        for (int z=0;z<NodesPerAxis;++z) for (int y=0;y<NodesPerAxis;++y) for (int x=0;x<NodesPerAxis;++x) {
             ivec3 o=ivec3(x,y,z), cell=base+o;
             if (!validNode(cell)) continue;
             float weight=kernelWeight(o,w);
@@ -41,7 +39,7 @@ void main() {
         return;
     }
     // Once both CK grids have contributed, update velocity, deformation, and position.
-    float average=1.0/float(grids);
+    float average=1.0/float(GridCount);
     velocity*=average;
     mat3 affineVelocity = B * inverse(D) / params.dx; // C in the paper
     mat3 trialDeformation = (mat3(1) + params.dt * affineVelocity) * deformation(particle); // trial F

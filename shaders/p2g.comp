@@ -13,15 +13,13 @@ void main() {
     mat3 contribution=params.particleMass*affine(particle)
         -params.dt*params.particleVolume*inverseMoment(particle.position.xyz)*stress(particle);
     // Select both CK grids together or one staggered grid for the shared-buffer pass.
-    uint grids=params.kernel == 0 ? 2 : 1;
-    int radius=params.kernel == 0 ? 2 : 3;
     uint pass = params.gridPass;
     uint firstGrid = pass == GridBOnly ? 1u : 0u;
-    uint gridEnd = pass == GridAOnly ? 1u : grids;
+    uint gridEnd = pass == GridAOnly ? 1u : GridCount;
     for (uint g = firstGrid; g < gridEnd; ++g) {
-        ivec3 base; mat3 w;
+        ivec3 base; mat2x3 w;
         interpolation(particle.position.xyz,g,base,w);
-        for (int z=0;z<radius;++z) for (int y=0;y<radius;++y) for (int x=0;x<radius;++x) {
+        for (int z=0;z<NodesPerAxis;++z) for (int y=0;y<NodesPerAxis;++y) for (int x=0;x<NodesPerAxis;++x) {
             ivec3 o=ivec3(x,y,z), cell=base+o;
             if (!validNode(cell)) continue;
             float weight=kernelWeight(o,w);
